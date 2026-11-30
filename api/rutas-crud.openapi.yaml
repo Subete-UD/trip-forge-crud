@@ -781,6 +781,8 @@ components:
         nombre:
           type: string
           minLength: 1
+          maxLength: 200
+          description: Texto libre de hasta 200 caracteres; se guarda tal cual, también si empieza con $.
           example: Chapinero
         punto:
           $ref: '#/components/schemas/Point'
@@ -810,7 +812,7 @@ components:
           enum: [LineString]
         coordinates:
           type: array
-          description: 'Orden GeoJSON: cada posición es [longitud, latitud], con longitud entre -180 y 180 y latitud entre -90 y 90.'
+          description: 'Orden GeoJSON: cada posición es [longitud, latitud], con longitud entre -180 y 180 y latitud entre -90 y 90. Los vértices no pueden ser todos el mismo punto (400): MongoDB no indexa esa línea.'
           minItems: 2
           items:
             type: array
