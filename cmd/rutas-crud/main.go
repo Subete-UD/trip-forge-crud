@@ -6,8 +6,11 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
-	"github.com/Subete-UD/trip-forge-crud/internal/adapters/http"
+	httpadapter "github.com/Subete-UD/trip-forge-crud/internal/adapters/http"
+	"github.com/Subete-UD/trip-forge-crud/internal/adapters/mongo"
+	"github.com/Subete-UD/trip-forge-crud/internal/app"
 	"github.com/Subete-UD/trip-forge-crud/internal/config"
 )
 
@@ -22,5 +25,26 @@ func ejecutar() error {
 	defer detener()
 
 	cfg := config.Leer()
-	return http.Servir(ctx, cfg.HTTPAddr, http.NuevoRouter())
+
+	repositorio, err := mongo.Abrir(ctx, cfg.MongoDBURI, cfg.MongoDBDB)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		cierre, cancelar := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancelar()
+		if err := repositorio.Desconectar(cierre); err != nil {
+			log.Printf("rutas-crud: cerrar mongodb: %v", err)
+		}
+	}()
+	if err := repositorio.AsegurarIndices(ctx); err != nil {
+		return err
+	}
+
+	servicio := app.Nuevo(repositorio, nil)
+	manejador := httpadapter.Router(servicio, httpadapter.Opciones{
+		GatewaySecret: cfg.GatewaySecret,
+		CORSOrigins:   cfg.CORSOrigins,
+	})
+	return httpadapter.Servir(ctx, cfg.HTTPAddr, manejador)
 }
