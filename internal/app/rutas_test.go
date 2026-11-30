@@ -360,3 +360,286 @@ func TestListarRutasRechazaFiltroInvalido(t *testing.T) {
 		t.Fatalf("el almacén se llamó %d veces", llamadas)
 	}
 }
+
+func actualizacionValida(ahora time.Time) domain.ActualizarRuta {
+	base := crearValida(ahora)
+	return domain.ActualizarRuta{
+		Origen:       base.Origen,
+		Destino:      base.Destino,
+		Trazado:      base.Trazado,
+		Salida:       base.Salida,
+		CuposTotales: base.CuposTotales,
+		PrecioTotal:  base.PrecioTotal,
+	}
+}
+
+func TestEditarRuta(t *testing.T) {
+	actual := rutaDePrueba()
+	cambios := actualizacionValida(ahoraFijo)
+
+	t.Run("éxito", func(t *testing.T) {
+		var identidadRecibida string
+		var cambiosRecibidos domain.ActualizarRuta
+		almacen := &almacenFalso{
+			obtener: func(_ context.Context, id string) (domain.Ruta, error) {
+				if id != actual.ID {
+					t.Fatalf("id = %q", id)
+				}
+				return actual, nil
+			},
+			actualizar: func(_ context.Context, _ string, c domain.ActualizarRuta, identidad string) (domain.Ruta, error) {
+				cambiosRecibidos = c
+				identidadRecibida = identidad
+				return c.Aplicar(actual), nil
+			},
+		}
+		servicio := nuevoServicio(almacen, nil)
+
+		resultado, err := servicio.EditarRuta(context.Background(), actual.ID, cambios, "  usr-12  ")
+		if err != nil {
+			t.Fatalf("EditarRuta() devolvió error: %v", err)
+		}
+		if identidadRecibida != "usr-12" {
+			t.Fatalf("identidad = %q", identidadRecibida)
+		}
+		if cambiosRecibidos.CuposTotales != cambios.CuposTotales {
+			t.Fatalf("cambios inesperados: %+v", cambiosRecibidos)
+		}
+		if resultado.ID != actual.ID || resultado.ConductorID != actual.ConductorID {
+			t.Fatalf("ruta inesperada: %+v", resultado)
+		}
+	})
+
+	t.Run("identidad vacía", func(t *testing.T) {
+		var lecturas int
+		almacen := &almacenFalso{obtener: func(context.Context, string) (domain.Ruta, error) {
+			lecturas++
+			return actual, nil
+		}}
+		servicio := nuevoServicio(almacen, nil)
+
+		_, err := servicio.EditarRuta(context.Background(), actual.ID, cambios, "   ")
+		if !errors.Is(err, domain.ErrNoAutorizado) {
+			t.Fatalf("se esperaba ErrNoAutorizado, se obtuvo %v", err)
+		}
+		if lecturas != 0 {
+			t.Fatalf("no se debía leer, lecturas=%d", lecturas)
+		}
+	})
+
+	t.Run("no es el dueño", func(t *testing.T) {
+		ajena := actual
+		ajena.ConductorID = "usr-01"
+		var escrituras int
+		almacen := &almacenFalso{
+			obtener: func(context.Context, string) (domain.Ruta, error) { return ajena, nil },
+			actualizar: func(context.Context, string, domain.ActualizarRuta, string) (domain.Ruta, error) {
+				escrituras++
+				return domain.Ruta{}, nil
+			},
+		}
+		servicio := nuevoServicio(almacen, nil)
+
+		_, err := servicio.EditarRuta(context.Background(), actual.ID, cambios, "usr-12")
+		if !errors.Is(err, domain.ErrNoAutorizado) {
+			t.Fatalf("se esperaba ErrNoAutorizado, se obtuvo %v", err)
+		}
+		if escrituras != 0 {
+			t.Fatalf("no se debía escribir, escrituras=%d", escrituras)
+		}
+	})
+
+	t.Run("ruta cerrada", func(t *testing.T) {
+		cerrada := actual
+		cerrada.Estado = domain.Cerrada
+		almacen := &almacenFalso{obtener: func(context.Context, string) (domain.Ruta, error) {
+			return cerrada, nil
+		}}
+		servicio := nuevoServicio(almacen, nil)
+
+		_, err := servicio.EditarRuta(context.Background(), actual.ID, cambios, "usr-12")
+		if !errors.Is(err, domain.ErrRutaCerrada) {
+			t.Fatalf("se esperaba ErrRutaCerrada, se obtuvo %v", err)
+		}
+	})
+
+	t.Run("reservas activas", func(t *testing.T) {
+		comprometida := actual
+		comprometida.CuposTotales = 4
+		comprometida.CuposDisponibles = 2
+		ajuste := cambios
+		ajuste.CuposTotales = 1
+		almacen := &almacenFalso{obtener: func(context.Context, string) (domain.Ruta, error) {
+			return comprometida, nil
+		}}
+		servicio := nuevoServicio(almacen, nil)
+
+		_, err := servicio.EditarRuta(context.Background(), actual.ID, ajuste, "usr-12")
+		if !errors.Is(err, domain.ErrReservasActivas) {
+			t.Fatalf("se esperaba ErrReservasActivas, se obtuvo %v", err)
+		}
+	})
+
+	t.Run("cambios inválidos", func(t *testing.T) {
+		invalidos := cambios
+		invalidos.PrecioTotal = -1
+		almacen := &almacenFalso{obtener: func(context.Context, string) (domain.Ruta, error) {
+			return actual, nil
+		}}
+		servicio := nuevoServicio(almacen, nil)
+
+		_, err := servicio.EditarRuta(context.Background(), actual.ID, invalidos, "usr-12")
+		var validacion *domain.ErrorValidacion
+		if !errors.As(err, &validacion) || validacion.Campo != "precioTotal" {
+			t.Fatalf("se esperaba validación de precioTotal, se obtuvo %v", err)
+		}
+	})
+}
+
+func TestCerrarRuta(t *testing.T) {
+	actual := rutaDePrueba()
+
+	t.Run("éxito", func(t *testing.T) {
+		var cerrada string
+		almacen := &almacenFalso{
+			obtener: func(context.Context, string) (domain.Ruta, error) { return actual, nil },
+			cerrar: func(_ context.Context, id, identidad string) error {
+				cerrada = id + "/" + identidad
+				return nil
+			},
+		}
+		servicio := nuevoServicio(almacen, nil)
+
+		if err := servicio.CerrarRuta(context.Background(), actual.ID, "  usr-12  "); err != nil {
+			t.Fatalf("CerrarRuta() devolvió error: %v", err)
+		}
+		if cerrada != actual.ID+"/usr-12" {
+			t.Fatalf("cierre inesperado: %q", cerrada)
+		}
+	})
+
+	t.Run("identidad vacía", func(t *testing.T) {
+		var lecturas int
+		almacen := &almacenFalso{obtener: func(context.Context, string) (domain.Ruta, error) {
+			lecturas++
+			return actual, nil
+		}}
+		servicio := nuevoServicio(almacen, nil)
+
+		if err := servicio.CerrarRuta(context.Background(), actual.ID, ""); !errors.Is(err, domain.ErrNoAutorizado) {
+			t.Fatalf("se esperaba ErrNoAutorizado, se obtuvo %v", err)
+		}
+		if lecturas != 0 {
+			t.Fatalf("no se debía leer, lecturas=%d", lecturas)
+		}
+	})
+
+	t.Run("no es el dueño", func(t *testing.T) {
+		ajena := actual
+		ajena.ConductorID = "usr-01"
+		almacen := &almacenFalso{obtener: func(context.Context, string) (domain.Ruta, error) {
+			return ajena, nil
+		}}
+		servicio := nuevoServicio(almacen, nil)
+
+		if err := servicio.CerrarRuta(context.Background(), actual.ID, "usr-12"); !errors.Is(err, domain.ErrNoAutorizado) {
+			t.Fatalf("se esperaba ErrNoAutorizado, se obtuvo %v", err)
+		}
+	})
+
+	t.Run("con reservas activas", func(t *testing.T) {
+		comprometida := actual
+		comprometida.CuposDisponibles = 2
+		var cierres int
+		almacen := &almacenFalso{
+			obtener: func(context.Context, string) (domain.Ruta, error) { return comprometida, nil },
+			cerrar: func(context.Context, string, string) error {
+				cierres++
+				return nil
+			},
+		}
+		servicio := nuevoServicio(almacen, nil)
+
+		if err := servicio.CerrarRuta(context.Background(), actual.ID, "usr-12"); !errors.Is(err, domain.ErrReservasActivas) {
+			t.Fatalf("se esperaba ErrReservasActivas, se obtuvo %v", err)
+		}
+		if cierres != 0 {
+			t.Fatalf("no se debía cerrar, cierres=%d", cierres)
+		}
+	})
+
+	t.Run("ya cerrada sin reservas", func(t *testing.T) {
+		cerrada := actual
+		cerrada.Estado = domain.Cerrada
+		var cierres int
+		almacen := &almacenFalso{
+			obtener: func(context.Context, string) (domain.Ruta, error) { return cerrada, nil },
+			cerrar: func(context.Context, string, string) error {
+				cierres++
+				return nil
+			},
+		}
+		servicio := nuevoServicio(almacen, nil)
+
+		if err := servicio.CerrarRuta(context.Background(), actual.ID, "usr-12"); err != nil {
+			t.Fatalf("CerrarRuta() devolvió error: %v", err)
+		}
+		if cierres != 1 {
+			t.Fatalf("cierres = %d", cierres)
+		}
+	})
+}
+
+func TestAjustarCupos(t *testing.T) {
+	t.Run("éxito", func(t *testing.T) {
+		var deltaRecibido int
+		esperada := rutaDePrueba()
+		esperada.CuposDisponibles = 2
+		almacen := &almacenFalso{ajustar: func(_ context.Context, id string, delta int) (domain.Ruta, error) {
+			if id != esperada.ID {
+				t.Fatalf("id = %q", id)
+			}
+			deltaRecibido = delta
+			return esperada, nil
+		}}
+		servicio := nuevoServicio(almacen, nil)
+
+		ruta, err := servicio.AjustarCupos(context.Background(), esperada.ID, -1)
+		if err != nil {
+			t.Fatalf("AjustarCupos() devolvió error: %v", err)
+		}
+		if deltaRecibido != -1 || ruta.CuposDisponibles != 2 {
+			t.Fatalf("delta=%d ruta=%+v", deltaRecibido, ruta)
+		}
+	})
+
+	t.Run("delta inválido", func(t *testing.T) {
+		var llamadas int
+		almacen := &almacenFalso{ajustar: func(context.Context, string, int) (domain.Ruta, error) {
+			llamadas++
+			return domain.Ruta{}, nil
+		}}
+		servicio := nuevoServicio(almacen, nil)
+
+		_, err := servicio.AjustarCupos(context.Background(), "ruta-1a2b3c4d5e6f7a8b", 0)
+		var validacion *domain.ErrorValidacion
+		if !errors.As(err, &validacion) || validacion.Campo != "delta" {
+			t.Fatalf("se esperaba validación de delta, se obtuvo %v", err)
+		}
+		if llamadas != 0 {
+			t.Fatalf("el almacén se llamó %d veces", llamadas)
+		}
+	})
+
+	t.Run("error del almacén", func(t *testing.T) {
+		almacen := &almacenFalso{ajustar: func(context.Context, string, int) (domain.Ruta, error) {
+			return domain.Ruta{}, domain.ErrSinCupos
+		}}
+		servicio := nuevoServicio(almacen, nil)
+
+		_, err := servicio.AjustarCupos(context.Background(), "ruta-1a2b3c4d5e6f7a8b", -1)
+		if !errors.Is(err, domain.ErrSinCupos) {
+			t.Fatalf("se esperaba ErrSinCupos, se obtuvo %v", err)
+		}
+	})
+}

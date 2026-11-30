@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/Subete-UD/trip-forge-crud/internal/domain"
@@ -67,3 +68,55 @@ func (s *Rutas) ListarRutas(ctx context.Context, filtro domain.FiltroListado) (d
 	}
 	return s.almacen.Listar(ctx, filtro)
 }
+
+// EditarRuta comprueba la propiedad y las reglas de R-HU3 antes de escribir.
+// El almacén repite la comprobación de forma atómica; esta lectura solo evita
+// llegar a la escritura cuando el conflicto ya es evidente.
+func (s *Rutas) EditarRuta(ctx context.Context, id string, cambios domain.ActualizarRuta, identidad string) (domain.Ruta, error) {
+	identidad = strings.TrimSpace(identidad)
+	if identidad == "" {
+		return domain.Ruta{}, domain.ErrNoAutorizado
+	}
+	actual, err := s.almacen.Obtener(ctx, id)
+	if err != nil {
+		return domain.Ruta{}, err
+	}
+	if actual.ConductorID != identidad {
+		return domain.Ruta{}, domain.ErrNoAutorizado
+	}
+	if err := cambios.ValidarContra(actual, s.ahora()); err != nil {
+		return domain.Ruta{}, err
+	}
+	return s.almacen.Actualizar(ctx, id, cambios, identidad)
+}
+
+// CerrarRuta comprueba la propiedad y que no haya cupos comprometidos. El
+// cierre de una ruta ya cerrada sin reservas es idempotente.
+func (s *Rutas) CerrarRuta(ctx context.Context, id, identidad string) error {
+	identidad = strings.TrimSpace(identidad)
+	if identidad == "" {
+		return domain.ErrNoAutorizado
+	}
+	actual, err := s.almacen.Obtener(ctx, id)
+	if err != nil {
+		return err
+	}
+	if actual.ConductorID != identidad {
+		return domain.ErrNoAutorizado
+	}
+	if err := domain.ValidarCierre(actual); err != nil {
+		return err
+	}
+	return s.almacen.Cerrar(ctx, id, identidad)
+}
+
+// AjustarCupos valida el delta del contrato antes de delegar en el almacén, que
+// aplica la escritura condicional atómica.
+func (s *Rutas) AjustarCupos(ctx context.Context, id string, delta int) (domain.Ruta, error) {
+	if err := domain.ValidarDelta(delta); err != nil {
+		return domain.Ruta{}, err
+	}
+	return s.almacen.AjustarCupos(ctx, id, delta)
+}
+
+var _ ServicioRutas = (*Rutas)(nil)
