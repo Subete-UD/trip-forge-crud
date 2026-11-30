@@ -44,6 +44,7 @@ paths:
     get:
       operationId: health
       tags: [salud]
+      security: []
       summary: Comprueba que el proceso HTTP responde
       responses:
         '200':
@@ -64,6 +65,9 @@ paths:
     get:
       operationId: listarRutas
       tags: [rutas]
+      security:
+        - clientCredentials: [rutas:leer]
+        - clusterSecret: []
       summary: Lista rutas con filtros y paginación
       description: |
         Devuelve las rutas ordenadas por `salida` ascendente y, ante empate,
@@ -141,6 +145,9 @@ paths:
     post:
       operationId: crearRuta
       tags: [rutas]
+      security:
+        - clientCredentials: [rutas:escribir]
+        - clusterSecret: []
       summary: Publica una ruta con su trazado
       description: |
         Crea la ruta en estado `abierta` con `cuposDisponibles` igual a
@@ -230,6 +237,9 @@ paths:
     get:
       operationId: obtenerRuta
       tags: [rutas]
+      security:
+        - clientCredentials: [rutas:leer]
+        - clusterSecret: []
       summary: Consulta el detalle de una ruta
       description: |
         Devuelve la ruta indicada. Usa el `id` que devolvió `POST /rutas`
@@ -256,6 +266,9 @@ paths:
     put:
       operationId: actualizarRuta
       tags: [rutas]
+      security:
+        - clientCredentials: [rutas:escribir]
+        - clusterSecret: []
       summary: Edita una ruta existente
       description: |
         Reemplaza los datos editables de la ruta. `conductorId` no se puede
@@ -341,6 +354,9 @@ paths:
     delete:
       operationId: cerrarRuta
       tags: [rutas]
+      security:
+        - clientCredentials: [rutas:escribir]
+        - clusterSecret: []
       summary: Cierra lógicamente una ruta
       description: |
         Marca la ruta como `cerrada` sin borrar el documento. La identidad de
@@ -388,6 +404,9 @@ paths:
     patch:
       operationId: ajustarCupos
       tags: [rutas]
+      security:
+        - clientCredentials: [rutas:escribir]
+        - clusterSecret: []
       summary: Descuenta o devuelve cupos de una ruta
       description: |
         Aplica `delta` en una sola escritura condicional del documento. Con
