@@ -104,7 +104,7 @@ func (r *Repositorio) Crear(ctx context.Context, ruta domain.Ruta) error {
 	defer cancelar()
 
 	if _, err := r.coleccion.InsertOne(ctx, ruta); err != nil {
-		return fmt.Errorf("guardar la ruta %s: %w", ruta.ID, err)
+		return falla(fmt.Sprintf("guardar la ruta %s", ruta.ID), err)
 	}
 	return nil
 }
@@ -121,7 +121,7 @@ func (r *Repositorio) Reemplazar(ctx context.Context, ruta domain.Ruta) error {
 		ruta,
 		options.Replace().SetUpsert(true))
 	if err != nil {
-		return fmt.Errorf("reemplazar la ruta %s: %w", ruta.ID, err)
+		return falla(fmt.Sprintf("reemplazar la ruta %s", ruta.ID), err)
 	}
 	return nil
 }
@@ -140,7 +140,7 @@ func (r *Repositorio) Listar(ctx context.Context, filtro domain.FiltroListado) (
 	condicion := filtroDeListado(filtro)
 	total, err := r.coleccion.CountDocuments(ctx, condicion)
 	if err != nil {
-		return domain.Listado{}, fmt.Errorf("contar las rutas: %w", err)
+		return domain.Listado{}, falla("contar las rutas", err)
 	}
 
 	opciones := options.Find().
@@ -149,11 +149,11 @@ func (r *Repositorio) Listar(ctx context.Context, filtro domain.FiltroListado) (
 		SetLimit(int64(filtro.Limit))
 	cursor, err := r.coleccion.Find(ctx, condicion, opciones)
 	if err != nil {
-		return domain.Listado{}, fmt.Errorf("listar las rutas: %w", err)
+		return domain.Listado{}, falla("listar las rutas", err)
 	}
 	items := make([]domain.Ruta, 0, filtro.Limit)
 	if err := cursor.All(ctx, &items); err != nil {
-		return domain.Listado{}, fmt.Errorf("leer las rutas: %w", err)
+		return domain.Listado{}, falla("leer las rutas", err)
 	}
 	return domain.Listado{Items: items, Total: total}, nil
 }
@@ -172,7 +172,7 @@ func (r *Repositorio) obtener(ctx context.Context, id string) (domain.Ruta, erro
 		return domain.Ruta{}, domain.ErrNoEncontrada
 	}
 	if err != nil {
-		return domain.Ruta{}, fmt.Errorf("consultar la ruta %s: %w", id, err)
+		return domain.Ruta{}, falla(fmt.Sprintf("consultar la ruta %s", id), err)
 	}
 	return ruta, nil
 }
@@ -220,7 +220,7 @@ func (r *Repositorio) AjustarCupos(ctx context.Context, id string, delta int) (d
 			return actualizada, nil
 		}
 		if !errors.Is(err, mongodriver.ErrNoDocuments) {
-			return domain.Ruta{}, fmt.Errorf("ajustar los cupos de la ruta %s: %w", id, err)
+			return domain.Ruta{}, falla(fmt.Sprintf("ajustar los cupos de la ruta %s", id), err)
 		}
 
 		actual, errLectura := r.obtener(ctx, id)
@@ -332,7 +332,7 @@ func (r *Repositorio) Actualizar(ctx context.Context, id string, cambios domain.
 			return actualizada, nil
 		}
 		if !errors.Is(err, mongodriver.ErrNoDocuments) {
-			return domain.Ruta{}, fmt.Errorf("actualizar la ruta %s: %w", id, err)
+			return domain.Ruta{}, falla(fmt.Sprintf("actualizar la ruta %s", id), err)
 		}
 
 		actual, errLectura := r.obtener(ctx, id)
@@ -369,7 +369,7 @@ func (r *Repositorio) Cerrar(ctx context.Context, id, identidad string) error {
 	for intento := 0; intento < 3; intento++ {
 		resultado, err := r.coleccion.UpdateOne(ctx, filtro, actualizacion)
 		if err != nil {
-			return fmt.Errorf("cerrar la ruta %s: %w", id, err)
+			return falla(fmt.Sprintf("cerrar la ruta %s", id), err)
 		}
 		if resultado.MatchedCount > 0 {
 			return nil
@@ -468,6 +468,21 @@ func conflictoDeCierre(actual domain.Ruta, identidad string) error {
 		return domain.ErrNoAutorizado
 	}
 	return domain.ValidarCierre(actual)
+}
+
+// falla envuelve un error del driver. Si la base no respondió (sin servidor, sin red o plazo
+// agotado) lo marca con app.ErrAlmacenNoDisponible para que el transporte conteste 503.
+func falla(accion string, err error) error {
+	if almacenNoDisponible(err) {
+		return fmt.Errorf("%s: %w: %w", accion, app.ErrAlmacenNoDisponible, err)
+	}
+	return fmt.Errorf("%s: %w", accion, err)
+}
+
+func almacenNoDisponible(err error) bool {
+	return errors.Is(err, context.DeadlineExceeded) ||
+		mongodriver.IsTimeout(err) ||
+		mongodriver.IsNetworkError(err)
 }
 
 var _ app.AlmacenRutas = (*Repositorio)(nil)

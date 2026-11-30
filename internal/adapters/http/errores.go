@@ -116,6 +116,12 @@ func mapearError(err error, rutaID string) (int, errorRespuesta) {
 			Mensaje: "No se encontró un trayecto vial entre origen y destino",
 			Detalle: detalleRuta,
 		}
+	case errors.Is(err, app.ErrAlmacenNoDisponible):
+		return http.StatusServiceUnavailable, errorRespuesta{
+			Codigo:  codigoDependenciaNoDisponible,
+			Mensaje: "La base de datos no está disponible",
+			Detalle: map[string]any{"servicio": "mongodb"},
+		}
 	case errors.Is(err, app.ErrDependenciaNoDisponible):
 		return http.StatusServiceUnavailable, errorRespuesta{
 			Codigo:  codigoDependenciaNoDisponible,
