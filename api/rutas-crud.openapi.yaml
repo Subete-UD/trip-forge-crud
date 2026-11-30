@@ -140,6 +140,8 @@ paths:
           $ref: '#/components/responses/SolicitudInvalida'
         '401':
           $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/NoAutorizado'
         '500':
           $ref: '#/components/responses/ErrorInterno'
     post:
@@ -259,6 +261,8 @@ paths:
                 $ref: '#/components/schemas/Ruta'
         '401':
           $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/NoAutorizado'
         '404':
           $ref: '#/components/responses/NoEncontrada'
         '500':
@@ -446,6 +450,8 @@ paths:
           $ref: '#/components/responses/SolicitudInvalida'
         '401':
           $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/NoAutorizado'
         '404':
           $ref: '#/components/responses/NoEncontrada'
         '409':
@@ -562,8 +568,9 @@ components:
               rutaId: ruta-1a2b3c4d5e6f7a8b
     NoAutenticado:
       description: |
-        Falta la cabecera `X-Cluster-Secret` o no coincide. Solo ocurre cuando
-        el proceso define `GATEWAY_SECRET`.
+        Falta el token OAuth2 o no es válido. Cuando el proceso define
+        `GATEWAY_SECRET`, también ocurre si falta `X-Cluster-Secret` o no
+        coincide.
       headers:
         X-Request-Id:
           $ref: '#/components/headers/X-Request-Id'
@@ -577,7 +584,8 @@ components:
             detalle: {}
     NoAutorizado:
       description: |
-        La identidad no es la propietaria de la ruta. En `PUT` y `DELETE`
+        El token no tiene el alcance requerido (403 del gateway) o la
+        identidad no es la propietaria de la ruta. En `PUT` y `DELETE`
         también ocurre cuando falta `X-Usuario-Id`. En `POST`, si el gateway
         está activo, falta la identidad o no coincide con el `conductorId`.
       headers:
