@@ -31,6 +31,13 @@ info:
 
     Idempotencia de cupos: queda pendiente con Reservas. El contrato actual
     mantiene `delta` y no acepta todavía una clave de idempotencia.
+
+    Errores que no pertenecen a una operación: una ruta que el servicio no
+    declara responde 404 `no_encontrada`, y un método no permitido sobre una
+    ruta declarada responde 405 con el código `solicitud_invalida` y el método
+    en `detalle.metodo`, ambos con el formato `{codigo, mensaje, detalle}`. Si
+    MongoDB no responde, las operaciones contestan 503 `dependencia_no_disponible`
+    con `detalle.servicio` igual a `mongodb`.
 servers:
   - url: http://127.0.0.1:8081
     description: Proceso local del CRUD, usado por el visor OpenAPI
