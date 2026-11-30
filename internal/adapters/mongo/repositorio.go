@@ -197,3 +197,114 @@ func filtroDeListado(filtro domain.FiltroListado) bson.D {
 	}
 	return condicion
 }
+
+// AjustarCupos cambia cuposDisponibles y estado en una sola escritura
+// condicional. Si la condición no se cumple, vuelve a leer el documento para
+// distinguir entre ruta inexistente, falta de cupos, exceso sobre el total y
+// ruta cerrada.
+func (r *Repositorio) AjustarCupos(ctx context.Context, id string, delta int) (domain.Ruta, error) {
+	if err := domain.ValidarDelta(delta); err != nil {
+		return domain.Ruta{}, err
+	}
+	ctx, cancelar := context.WithTimeout(ctx, plazoOperacion)
+	defer cancelar()
+
+	filtro, actualizacion := ajuste(id, delta)
+	opciones := options.FindOneAndUpdate().SetReturnDocument(options.After)
+	for intento := 0; intento < 3; intento++ {
+		var actualizada domain.Ruta
+		err := r.coleccion.FindOneAndUpdate(ctx, filtro, actualizacion, opciones).Decode(&actualizada)
+		if err == nil {
+			return actualizada, nil
+		}
+		if !errors.Is(err, mongodriver.ErrNoDocuments) {
+			return domain.Ruta{}, fmt.Errorf("ajustar los cupos de la ruta %s: %w", id, err)
+		}
+
+		actual, errLectura := r.obtener(ctx, id)
+		if errLectura != nil {
+			return domain.Ruta{}, errLectura
+		}
+		if conflicto := conflictoDeAjuste(actual, delta); conflicto != nil {
+			return domain.Ruta{}, conflicto
+		}
+		// La lectura muestra que la condición ya se cumple: otra operación pudo
+		// cambiar el documento entre la escritura y la lectura. Reintentar evita
+		// reportar un conflicto que ya no existe, con un número acotado de
+		// intentos para no quedarse esperando a un documento muy disputado.
+	}
+
+	actual, errLectura := r.obtener(ctx, id)
+	if errLectura != nil {
+		return domain.Ruta{}, errLectura
+	}
+	if conflicto := conflictoDeAjuste(actual, delta); conflicto != nil {
+		return domain.Ruta{}, conflicto
+	}
+	// Se agotaron los reintentos con la condición aún satisfecha. Se responde
+	// como conflicto de inventario, nunca como error interno: el cliente puede
+	// reintentar y el documento no quedó en un estado inconsistente.
+	if delta < 0 {
+		return domain.Ruta{}, domain.ErrSinCupos
+	}
+	return domain.Ruta{}, domain.ErrCuposExcedidos
+}
+
+// ajuste construye el filtro condicional y el pipeline que actualiza cupos y
+// estado juntos. Para descuentos exige ruta abierta y disponibilidad
+// suficiente. Para devoluciones acepta rutas abiertas o llenas y comprueba en
+// el propio servidor que el resultado no supere cuposTotales.
+func ajuste(id string, delta int) (bson.D, mongodriver.Pipeline) {
+	if delta < 0 {
+		requeridos := -delta
+		nuevosCupos := bson.D{{Key: "$subtract", Value: bson.A{"$cuposDisponibles", requeridos}}}
+		filtro := bson.D{
+			{Key: "_id", Value: id},
+			{Key: "estado", Value: string(domain.Abierta)},
+			{Key: "cuposDisponibles", Value: bson.D{{Key: "$gte", Value: requeridos}}},
+		}
+		return filtro, mongodriver.Pipeline{
+			bson.D{{Key: "$set", Value: bson.D{
+				{Key: "cuposDisponibles", Value: nuevosCupos},
+				{Key: "estado", Value: estadoSegun(nuevosCupos)},
+			}}},
+		}
+	}
+
+	nuevosCupos := bson.D{{Key: "$add", Value: bson.A{"$cuposDisponibles", delta}}}
+	filtro := bson.D{
+		{Key: "_id", Value: id},
+		{Key: "estado", Value: bson.D{{Key: "$in", Value: bson.A{string(domain.Abierta), string(domain.Llena)}}}},
+		{Key: "$expr", Value: bson.D{{Key: "$lte", Value: bson.A{nuevosCupos, "$cuposTotales"}}}},
+	}
+	return filtro, mongodriver.Pipeline{
+		bson.D{{Key: "$set", Value: bson.D{
+			{Key: "cuposDisponibles", Value: nuevosCupos},
+			{Key: "estado", Value: estadoSegun(nuevosCupos)},
+		}}},
+	}
+}
+
+func estadoSegun(cupos any) bson.D {
+	return bson.D{{Key: "$cond", Value: bson.A{
+		bson.D{{Key: "$eq", Value: bson.A{cupos, 0}}},
+		string(domain.Llena),
+		string(domain.Abierta),
+	}}}
+}
+
+func conflictoDeAjuste(actual domain.Ruta, delta int) error {
+	if delta < 0 {
+		if actual.Estado != domain.Abierta || actual.CuposDisponibles < -delta {
+			return domain.ErrSinCupos
+		}
+		return nil
+	}
+	if actual.Estado == domain.Cerrada {
+		return domain.ErrRutaCerrada
+	}
+	if actual.CuposDisponibles+delta > actual.CuposTotales {
+		return domain.ErrCuposExcedidos
+	}
+	return nil
+}
