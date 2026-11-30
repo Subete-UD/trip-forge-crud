@@ -2,6 +2,7 @@ package config
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -110,5 +111,22 @@ func TestOrigenesCORSSoloComodinVuelveAlDefecto(t *testing.T) {
 	esperados := []string{"http://127.0.0.1:8090", "http://localhost:8090"}
 	if !reflect.DeepEqual(cfg.CORSOrigins, esperados) {
 		t.Fatalf("CORS_ORIGINS = %v", cfg.CORSOrigins)
+	}
+}
+
+// Sin GATEWAY_SECRET el CRUD no exige la cabecera del gateway y acepta cualquier
+// X-Usuario-Id: sirve para desarrollo local, pero arrancar así sin saberlo deja el servicio
+// abierto, así que se avisa en el log de arranque.
+func TestAdvertenciasAvisaCuandoFaltaElSecretoDelGateway(t *testing.T) {
+	limpiarEntorno(t)
+	cfg := Leer()
+	avisos := cfg.Advertencias()
+	if len(avisos) != 1 || !strings.Contains(avisos[0], "GATEWAY_SECRET") {
+		t.Fatalf("advertencias = %q, se esperaba un aviso sobre GATEWAY_SECRET", avisos)
+	}
+
+	t.Setenv("GATEWAY_SECRET", "secreto")
+	if avisos := Leer().Advertencias(); len(avisos) != 0 {
+		t.Fatalf("con el secreto definido no debía haber avisos: %q", avisos)
 	}
 }

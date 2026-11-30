@@ -26,6 +26,9 @@ func ejecutar() error {
 	defer detener()
 
 	cfg := config.Leer()
+	for _, aviso := range cfg.Advertencias() {
+		log.Printf("rutas-crud: advertencia: %s", aviso)
+	}
 
 	repositorio, err := mongo.Abrir(ctx, cfg.MongoDBURI, cfg.MongoDBDB)
 	if err != nil {
