@@ -22,6 +22,12 @@ type GeneradorTrazado interface {
 	Generar(ctx context.Context, origen, destino domain.Punto) (domain.LineString, error)
 }
 
+// AlmacenSemilla es la persistencia que necesita la carga de demostración.
+type AlmacenSemilla interface {
+	Obtener(ctx context.Context, id string) (domain.Ruta, error)
+	Reemplazar(ctx context.Context, ruta domain.Ruta) error
+}
+
 // ServicioRutas es el puerto de entrada que consumen los adaptadores HTTP.
 type ServicioRutas interface {
 	PublicarRuta(ctx context.Context, entrada domain.CrearRuta, generarTrazado bool) (domain.Ruta, error)
