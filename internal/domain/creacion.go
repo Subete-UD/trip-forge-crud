@@ -7,7 +7,11 @@ import (
 	"math"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
+
+// NombreMaximo es el largo máximo, en caracteres, del nombre de un lugar.
+const NombreMaximo = 200
 
 // CrearRuta es la entrada validada de POST /rutas. El identificador, la
 // disponibilidad inicial y el estado los asigna el servidor.
@@ -95,6 +99,9 @@ func validarLugar(campo string, lugar Lugar) error {
 	if strings.TrimSpace(lugar.Nombre) == "" {
 		return campoInvalido(campo+".nombre", "es obligatorio")
 	}
+	if utf8.RuneCountInString(lugar.Nombre) > NombreMaximo {
+		return campoInvalido(campo+".nombre", fmt.Sprintf("no puede superar %d caracteres", NombreMaximo))
+	}
 	if lugar.Punto.Type != TipoPunto {
 		return campoInvalido(campo+".punto.type", `debe ser "Point"`)
 	}
@@ -109,8 +116,14 @@ func validarTrazado(trazado LineString) error {
 		return campoInvalido("trazado.coordinates", "debe tener al menos 2 posiciones")
 	}
 	for i, posicion := range trazado.Coordinates {
-		if err := validarCoordenadas(fmt.Sprintf("trazado.coordinates[%d]", i), posicion); err != nil {
+		campo := fmt.Sprintf("trazado.coordinates[%d]", i)
+		if err := validarCoordenadas(campo, posicion); err != nil {
 			return err
+		}
+		// MongoDB no indexa (2dsphere) un LineString con dos vértices seguidos iguales y
+		// lo rechaza al escribir: se avisa aquí con un 400 en vez de dejarlo llegar como 500.
+		if i > 0 && posicion[0] == trazado.Coordinates[i-1][0] && posicion[1] == trazado.Coordinates[i-1][1] {
+			return campoInvalido(campo, "no puede repetir el vértice anterior")
 		}
 	}
 	return nil
