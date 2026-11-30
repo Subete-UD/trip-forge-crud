@@ -5,7 +5,7 @@
 - Este repositorio se construye desde cero. No menciones ni atribuyas código a otros repositorios en commits, PRs, issues o documentación.
 - Un PR por tarea, con `Closes #N` en la descripción y revisión de otra persona.
 - Ramas `feat/<n>-<slug>` y fusión con squash.
-- Antes de empezar una tarea, mueve su tarjeta del tablero a **En curso**; al abrir el PR, muévela a **Revisión**.
+- Antes de empezar una tarea, mueve su tarjeta del tablero a **En curso**.
 - Todo PR debe pasar los checks `tarea` (issue abierta, con etiqueta `tarea` y responsable) y `sin-coautor` (ningún commit con `Co-Authored-By`).
 
 ## Arquitectura
