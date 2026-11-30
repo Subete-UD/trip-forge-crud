@@ -9,8 +9,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
+	"github.com/Subete-UD/trip-forge-crud/internal/app"
 	"github.com/Subete-UD/trip-forge-crud/internal/domain"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	mongodriver "go.mongodb.org/mongo-driver/v2/mongo"
@@ -43,7 +45,7 @@ func Nuevo(cliente *mongodriver.Client, base string) *Repositorio {
 
 // Abrir conecta al servidor indicado y comprueba que responde antes de
 // devolver el repositorio. El llamador es responsable de cerrar el cliente con
-// Cerrar.
+// Desconectar.
 func Abrir(ctx context.Context, uri, base string) (*Repositorio, error) {
 	cliente, err := mongodriver.Connect(options.Client().
 		ApplyURI(uri).
@@ -62,8 +64,8 @@ func Abrir(ctx context.Context, uri, base string) (*Repositorio, error) {
 	return Nuevo(cliente, base), nil
 }
 
-// Cerrar libera la conexión del driver.
-func (r *Repositorio) Cerrar(ctx context.Context) error {
+// Desconectar libera la conexión del driver.
+func (r *Repositorio) Desconectar(ctx context.Context) error {
 	if r.cliente == nil {
 		return nil
 	}
@@ -308,3 +310,164 @@ func conflictoDeAjuste(actual domain.Ruta, delta int) error {
 	}
 	return nil
 }
+
+// Actualizar reemplaza los campos editables en una sola escritura condicional.
+// El filtro exige el identificador, la identidad propietaria, que la ruta no
+// esté cerrada y que el nuevo total no quede por debajo de los cupos
+// comprometidos. El pipeline recalcula los disponibles conservando esos cupos y
+// deriva el estado. Si no hay coincidencia se relee el documento para clasificar
+// el fallo entre 404, 403 y 409 sin una lectura previa que abra una carrera con
+// el ajuste de cupos.
+func (r *Repositorio) Actualizar(ctx context.Context, id string, cambios domain.ActualizarRuta, identidad string) (domain.Ruta, error) {
+	identidad = strings.TrimSpace(identidad)
+	ctx, cancelar := context.WithTimeout(ctx, plazoOperacion)
+	defer cancelar()
+
+	filtro, actualizacion := actualizacionDeRuta(id, identidad, cambios)
+	opciones := options.FindOneAndUpdate().SetReturnDocument(options.After)
+	for intento := 0; intento < 3; intento++ {
+		var actualizada domain.Ruta
+		err := r.coleccion.FindOneAndUpdate(ctx, filtro, actualizacion, opciones).Decode(&actualizada)
+		if err == nil {
+			return actualizada, nil
+		}
+		if !errors.Is(err, mongodriver.ErrNoDocuments) {
+			return domain.Ruta{}, fmt.Errorf("actualizar la ruta %s: %w", id, err)
+		}
+
+		actual, errLectura := r.obtener(ctx, id)
+		if errLectura != nil {
+			return domain.Ruta{}, errLectura
+		}
+		if conflicto := conflictoDeActualizacion(actual, cambios, identidad); conflicto != nil {
+			return domain.Ruta{}, conflicto
+		}
+		// Otra escritura cambió el documento entre el intento y la lectura y
+		// las condiciones vuelven a cumplirse: reintentar con el mismo filtro
+		// es seguro porque la escritura sigue siendo condicional.
+	}
+
+	actual, errLectura := r.obtener(ctx, id)
+	if errLectura != nil {
+		return domain.Ruta{}, errLectura
+	}
+	if conflicto := conflictoDeActualizacion(actual, cambios, identidad); conflicto != nil {
+		return domain.Ruta{}, conflicto
+	}
+	return domain.Ruta{}, fmt.Errorf("actualizar la ruta %s: la condición no se pudo aplicar", id)
+}
+
+// Cerrar marca la ruta como cerrada sin borrar el documento. La escritura exige
+// propiedad y cero cupos comprometidos; el cierre de una ruta ya cerrada es
+// idempotente. Si la condición no coincide, se relee para clasificar el fallo.
+func (r *Repositorio) Cerrar(ctx context.Context, id, identidad string) error {
+	identidad = strings.TrimSpace(identidad)
+	ctx, cancelar := context.WithTimeout(ctx, plazoOperacion)
+	defer cancelar()
+
+	filtro, actualizacion := cierreDeRuta(id, identidad)
+	for intento := 0; intento < 3; intento++ {
+		resultado, err := r.coleccion.UpdateOne(ctx, filtro, actualizacion)
+		if err != nil {
+			return fmt.Errorf("cerrar la ruta %s: %w", id, err)
+		}
+		if resultado.MatchedCount > 0 {
+			return nil
+		}
+
+		actual, errLectura := r.obtener(ctx, id)
+		if errLectura != nil {
+			return errLectura
+		}
+		if conflicto := conflictoDeCierre(actual, identidad); conflicto != nil {
+			return conflicto
+		}
+		if actual.Estado == domain.Cerrada {
+			return nil
+		}
+		// Otra escritura cambió el documento entre el intento y la lectura:
+		// reintentar mantiene la condición de cero comprometidos.
+	}
+
+	actual, errLectura := r.obtener(ctx, id)
+	if errLectura != nil {
+		return errLectura
+	}
+	if conflicto := conflictoDeCierre(actual, identidad); conflicto != nil {
+		return conflicto
+	}
+	if actual.Estado == domain.Cerrada {
+		return nil
+	}
+	return fmt.Errorf("cerrar la ruta %s: la condición no se pudo aplicar", id)
+}
+
+// actualizacionDeRuta construye la escritura condicional de la edición. Los
+// cupos comprometidos se calculan con el documento almacenado, no con una
+// lectura del cliente, y la disponibilidad resultante se escribe junto al
+// estado en la misma operación.
+func actualizacionDeRuta(id, identidad string, cambios domain.ActualizarRuta) (bson.D, mongodriver.Pipeline) {
+	comprometidos := bson.D{{Key: "$subtract", Value: bson.A{"$cuposTotales", "$cuposDisponibles"}}}
+	disponibles := bson.D{{Key: "$subtract", Value: bson.A{cambios.CuposTotales, comprometidos}}}
+
+	filtro := bson.D{
+		{Key: "_id", Value: id},
+		{Key: "conductorId", Value: identidad},
+		{Key: "estado", Value: bson.D{{Key: "$ne", Value: string(domain.Cerrada)}}},
+		{Key: "$expr", Value: bson.D{{Key: "$gte", Value: bson.A{cambios.CuposTotales, comprometidos}}}},
+	}
+	pipeline := mongodriver.Pipeline{
+		bson.D{{Key: "$set", Value: bson.D{
+			{Key: "origen", Value: cambios.Origen},
+			{Key: "destino", Value: cambios.Destino},
+			{Key: "trazado", Value: cambios.Trazado},
+			{Key: "salida", Value: cambios.Salida.UTC()},
+			{Key: "cuposTotales", Value: cambios.CuposTotales},
+			{Key: "cuposDisponibles", Value: disponibles},
+			{Key: "precioTotal", Value: cambios.PrecioTotal},
+			{Key: "estado", Value: estadoSegun(disponibles)},
+		}}},
+	}
+	return filtro, pipeline
+}
+
+// cierreDeRuta exige propiedad y cero cupos comprometidos en la misma escritura
+// condicional.
+func cierreDeRuta(id, identidad string) (bson.D, bson.D) {
+	filtro := bson.D{
+		{Key: "_id", Value: id},
+		{Key: "conductorId", Value: identidad},
+		{Key: "estado", Value: bson.D{{Key: "$ne", Value: string(domain.Cerrada)}}},
+		{Key: "$expr", Value: bson.D{{Key: "$eq", Value: bson.A{"$cuposDisponibles", "$cuposTotales"}}}},
+	}
+	actualizacion := bson.D{{Key: "$set", Value: bson.D{{Key: "estado", Value: string(domain.Cerrada)}}}}
+	return filtro, actualizacion
+}
+
+// conflictoDeActualizacion clasifica una escritura de edición que no encontró
+// coincidencia. Devuelve nil cuando las condiciones ya se cumplen, señal de que
+// otra escritura cambió el documento y conviene reintentar.
+func conflictoDeActualizacion(actual domain.Ruta, cambios domain.ActualizarRuta, identidad string) error {
+	if identidad == "" || actual.ConductorID != identidad {
+		return domain.ErrNoAutorizado
+	}
+	if actual.Estado == domain.Cerrada {
+		return domain.ErrRutaCerrada
+	}
+	if cambios.CuposTotales < actual.Ocupados() {
+		return domain.ErrReservasActivas
+	}
+	return nil
+}
+
+// conflictoDeCierre clasifica una escritura de cierre que no encontró
+// coincidencia, comprobando primero la propiedad para no revelar el estado de
+// una ruta ajena.
+func conflictoDeCierre(actual domain.Ruta, identidad string) error {
+	if identidad == "" || actual.ConductorID != identidad {
+		return domain.ErrNoAutorizado
+	}
+	return domain.ValidarCierre(actual)
+}
+
+var _ app.AlmacenRutas = (*Repositorio)(nil)
