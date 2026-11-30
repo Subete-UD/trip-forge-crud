@@ -6,6 +6,7 @@ API CRUD de rutas del grupo A (Súbete, Rutas y conductores). Es la única dueñ
 
 ## Arquitectura
 
+![Arquitectura hexagonal del CRUD de rutas](docs/arquitectura.svg)
 
 Las dependencias apuntan hacia adentro: `adapters` usa `app`, `app` usa `domain`. Los puertos (`AlmacenRutas`, `GeneradorTrazado`) los declara `app`; Mongo y el cliente del MID los implementan. Un test de arquitectura falla si `domain` importa HTTP o Mongo.
 
