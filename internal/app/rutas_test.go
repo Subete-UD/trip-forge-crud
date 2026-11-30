@@ -422,8 +422,19 @@ func TestEditarRuta(t *testing.T) {
 		if !errors.Is(err, domain.ErrNoAutorizado) {
 			t.Fatalf("se esperaba ErrNoAutorizado, se obtuvo %v", err)
 		}
-		if lecturas != 0 {
-			t.Fatalf("no se debía leer, lecturas=%d", lecturas)
+		// Se lee antes de rechazar: una ruta que no existe debe dar 404 aunque no haya identidad.
+		if lecturas != 1 {
+			t.Fatalf("se esperaba una lectura, lecturas=%d", lecturas)
+		}
+	})
+
+	t.Run("identidad vacía sobre una ruta que no existe", func(t *testing.T) {
+		almacen := &almacenFalso{obtener: func(context.Context, string) (domain.Ruta, error) {
+			return domain.Ruta{}, domain.ErrNoEncontrada
+		}}
+		_, err := nuevoServicio(almacen, nil).EditarRuta(context.Background(), "ruta-no-existe", cambios, "")
+		if !errors.Is(err, domain.ErrNoEncontrada) {
+			t.Fatalf("se esperaba ErrNoEncontrada, se obtuvo %v", err)
 		}
 	})
 
@@ -529,8 +540,17 @@ func TestCerrarRuta(t *testing.T) {
 		if err := servicio.CerrarRuta(context.Background(), actual.ID, ""); !errors.Is(err, domain.ErrNoAutorizado) {
 			t.Fatalf("se esperaba ErrNoAutorizado, se obtuvo %v", err)
 		}
-		if lecturas != 0 {
-			t.Fatalf("no se debía leer, lecturas=%d", lecturas)
+		if lecturas != 1 {
+			t.Fatalf("se esperaba una lectura, lecturas=%d", lecturas)
+		}
+	})
+
+	t.Run("identidad vacía sobre una ruta que no existe", func(t *testing.T) {
+		almacen := &almacenFalso{obtener: func(context.Context, string) (domain.Ruta, error) {
+			return domain.Ruta{}, domain.ErrNoEncontrada
+		}}
+		if err := nuevoServicio(almacen, nil).CerrarRuta(context.Background(), "ruta-no-existe", ""); !errors.Is(err, domain.ErrNoEncontrada) {
+			t.Fatalf("se esperaba ErrNoEncontrada, se obtuvo %v", err)
 		}
 	})
 

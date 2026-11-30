@@ -444,18 +444,32 @@ func TestActualizarRuta(t *testing.T) {
 	}
 }
 
-func TestActualizarRutaExigeIdentidad(t *testing.T) {
-	var llamadas int
-	servicio := &servicioFalso{editar: func(context.Context, string, domain.ActualizarRuta, string) (domain.Ruta, error) {
-		llamadas++
-		return domain.Ruta{}, nil
-	}}
-	rec := peticion(Router(servicio, Opciones{}), http.MethodPut, "/rutas/ruta-1a2b3c4d5e6f7a8b", cuerpoActualizacion(), nil)
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("estado = %d", rec.Code)
+func TestActualizarRutaSinIdentidadLoDecideElCasoDeUso(t *testing.T) {
+	// Sin cabecera de identidad el handler no decide: pasa la identidad vacía y el caso de uso
+	// responde 404 si la ruta no existe y 403 si existe.
+	casos := []struct {
+		nombre   string
+		error    error
+		esperado int
+	}{
+		{"ruta existente", domain.ErrNoAutorizado, http.StatusForbidden},
+		{"ruta inexistente", domain.ErrNoEncontrada, http.StatusNotFound},
 	}
-	if llamadas != 0 {
-		t.Fatalf("el servicio se llamó %d veces", llamadas)
+	for _, caso := range casos {
+		t.Run(caso.nombre, func(t *testing.T) {
+			var identidadRecibida = "sin llamar"
+			servicio := &servicioFalso{editar: func(_ context.Context, _ string, _ domain.ActualizarRuta, identidad string) (domain.Ruta, error) {
+				identidadRecibida = identidad
+				return domain.Ruta{}, caso.error
+			}}
+			rec := peticion(Router(servicio, Opciones{}), http.MethodPut, "/rutas/ruta-1a2b3c4d5e6f7a8b", cuerpoActualizacion(), nil)
+			if rec.Code != caso.esperado {
+				t.Fatalf("estado = %d, se esperaba %d", rec.Code, caso.esperado)
+			}
+			if identidadRecibida != "" {
+				t.Fatalf("identidad recibida = %q, se esperaba vacía", identidadRecibida)
+			}
+		})
 	}
 }
 
@@ -505,10 +519,26 @@ func TestCerrarRutaResponde204(t *testing.T) {
 	}
 }
 
-func TestCerrarRutaExigeIdentidad(t *testing.T) {
-	rec := peticion(Router(&servicioFalso{}, Opciones{}), http.MethodDelete, "/rutas/ruta-x", nil, nil)
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("estado = %d", rec.Code)
+func TestCerrarRutaSinIdentidadLoDecideElCasoDeUso(t *testing.T) {
+	for nombre, caso := range map[string]struct {
+		error    error
+		esperado int
+	}{
+		"ruta existente":   {domain.ErrNoAutorizado, http.StatusForbidden},
+		"ruta inexistente": {domain.ErrNoEncontrada, http.StatusNotFound},
+	} {
+		t.Run(nombre, func(t *testing.T) {
+			servicio := &servicioFalso{cerrar: func(_ context.Context, _, identidad string) error {
+				if identidad != "" {
+					t.Errorf("identidad recibida = %q, se esperaba vacía", identidad)
+				}
+				return caso.error
+			}}
+			rec := peticion(Router(servicio, Opciones{}), http.MethodDelete, "/rutas/ruta-x", nil, nil)
+			if rec.Code != caso.esperado {
+				t.Fatalf("estado = %d, se esperaba %d", rec.Code, caso.esperado)
+			}
+		})
 	}
 }
 

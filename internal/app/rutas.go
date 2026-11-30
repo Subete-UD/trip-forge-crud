@@ -74,14 +74,13 @@ func (s *Rutas) ListarRutas(ctx context.Context, filtro domain.FiltroListado) (d
 // llegar a la escritura cuando el conflicto ya es evidente.
 func (s *Rutas) EditarRuta(ctx context.Context, id string, cambios domain.ActualizarRuta, identidad string) (domain.Ruta, error) {
 	identidad = strings.TrimSpace(identidad)
-	if identidad == "" {
-		return domain.Ruta{}, domain.ErrNoAutorizado
-	}
+	// Se lee primero: una ruta que no existe es 404 con o sin identidad, y solo una ruta que
+	// existe puede ser ajena (403).
 	actual, err := s.almacen.Obtener(ctx, id)
 	if err != nil {
 		return domain.Ruta{}, err
 	}
-	if actual.ConductorID != identidad {
+	if identidad == "" || actual.ConductorID != identidad {
 		return domain.Ruta{}, domain.ErrNoAutorizado
 	}
 	if err := cambios.ValidarContra(actual, s.ahora()); err != nil {
@@ -94,14 +93,11 @@ func (s *Rutas) EditarRuta(ctx context.Context, id string, cambios domain.Actual
 // cierre de una ruta ya cerrada sin reservas es idempotente.
 func (s *Rutas) CerrarRuta(ctx context.Context, id, identidad string) error {
 	identidad = strings.TrimSpace(identidad)
-	if identidad == "" {
-		return domain.ErrNoAutorizado
-	}
 	actual, err := s.almacen.Obtener(ctx, id)
 	if err != nil {
 		return err
 	}
-	if actual.ConductorID != identidad {
+	if identidad == "" || actual.ConductorID != identidad {
 		return domain.ErrNoAutorizado
 	}
 	if err := domain.ValidarCierre(actual); err != nil {
