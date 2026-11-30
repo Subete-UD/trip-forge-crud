@@ -7,9 +7,11 @@ package mongo
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
+	"github.com/Subete-UD/trip-forge-crud/internal/domain"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	mongodriver "go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
@@ -92,4 +94,106 @@ func (r *Repositorio) AsegurarIndices(ctx context.Context) error {
 		return fmt.Errorf("crear los índices de rutas: %w", err)
 	}
 	return nil
+}
+
+// Crear inserta una ruta ya validada. El identificador viaja en "_id".
+func (r *Repositorio) Crear(ctx context.Context, ruta domain.Ruta) error {
+	ctx, cancelar := context.WithTimeout(ctx, plazoOperacion)
+	defer cancelar()
+
+	if _, err := r.coleccion.InsertOne(ctx, ruta); err != nil {
+		return fmt.Errorf("guardar la ruta %s: %w", ruta.ID, err)
+	}
+	return nil
+}
+
+// Reemplazar guarda la ruta por su identificador y crea el documento si no
+// existe. La semilla de demostración lo usa para poder repetirse sin duplicar
+// rutas ni borrar las que ya estén en la base.
+func (r *Repositorio) Reemplazar(ctx context.Context, ruta domain.Ruta) error {
+	ctx, cancelar := context.WithTimeout(ctx, plazoOperacion)
+	defer cancelar()
+
+	_, err := r.coleccion.ReplaceOne(ctx,
+		bson.D{{Key: "_id", Value: ruta.ID}},
+		ruta,
+		options.Replace().SetUpsert(true))
+	if err != nil {
+		return fmt.Errorf("reemplazar la ruta %s: %w", ruta.ID, err)
+	}
+	return nil
+}
+
+// Listar devuelve una página de rutas que cumplen el filtro, ordenadas por
+// salida ascendente y con el identificador como desempate. El total se cuenta
+// sobre el mismo filtro, sin traer los documentos a memoria.
+func (r *Repositorio) Listar(ctx context.Context, filtro domain.FiltroListado) (domain.Listado, error) {
+	if err := filtro.Validar(); err != nil {
+		return domain.Listado{}, err
+	}
+	filtro = filtro.Normalizar()
+	ctx, cancelar := context.WithTimeout(ctx, plazoOperacion)
+	defer cancelar()
+
+	condicion := filtroDeListado(filtro)
+	total, err := r.coleccion.CountDocuments(ctx, condicion)
+	if err != nil {
+		return domain.Listado{}, fmt.Errorf("contar las rutas: %w", err)
+	}
+
+	opciones := options.Find().
+		SetSort(bson.D{{Key: "salida", Value: 1}, {Key: "_id", Value: 1}}).
+		SetSkip(int64(filtro.Offset)).
+		SetLimit(int64(filtro.Limit))
+	cursor, err := r.coleccion.Find(ctx, condicion, opciones)
+	if err != nil {
+		return domain.Listado{}, fmt.Errorf("listar las rutas: %w", err)
+	}
+	items := make([]domain.Ruta, 0, filtro.Limit)
+	if err := cursor.All(ctx, &items); err != nil {
+		return domain.Listado{}, fmt.Errorf("leer las rutas: %w", err)
+	}
+	return domain.Listado{Items: items, Total: total}, nil
+}
+
+// Obtener devuelve la ruta o domain.ErrNoEncontrada.
+func (r *Repositorio) Obtener(ctx context.Context, id string) (domain.Ruta, error) {
+	ctx, cancelar := context.WithTimeout(ctx, plazoOperacion)
+	defer cancelar()
+	return r.obtener(ctx, id)
+}
+
+func (r *Repositorio) obtener(ctx context.Context, id string) (domain.Ruta, error) {
+	var ruta domain.Ruta
+	err := r.coleccion.FindOne(ctx, bson.D{{Key: "_id", Value: id}}).Decode(&ruta)
+	if errors.Is(err, mongodriver.ErrNoDocuments) {
+		return domain.Ruta{}, domain.ErrNoEncontrada
+	}
+	if err != nil {
+		return domain.Ruta{}, fmt.Errorf("consultar la ruta %s: %w", id, err)
+	}
+	return ruta, nil
+}
+
+// filtroDeListado traduce el filtro validado a la condición de Mongo. La
+// ventana se expresa como un único rango inclusivo sobre "salida".
+func filtroDeListado(filtro domain.FiltroListado) bson.D {
+	condicion := bson.D{}
+	if filtro.ConductorID != "" {
+		condicion = append(condicion, bson.E{Key: "conductorId", Value: filtro.ConductorID})
+	}
+	if filtro.Estado != "" {
+		condicion = append(condicion, bson.E{Key: "estado", Value: string(filtro.Estado)})
+	}
+	ventana := bson.D{}
+	if !filtro.Desde.IsZero() {
+		ventana = append(ventana, bson.E{Key: "$gte", Value: filtro.Desde})
+	}
+	if !filtro.Hasta.IsZero() {
+		ventana = append(ventana, bson.E{Key: "$lte", Value: filtro.Hasta})
+	}
+	if len(ventana) > 0 {
+		condicion = append(condicion, bson.E{Key: "salida", Value: ventana})
+	}
+	return condicion
 }
