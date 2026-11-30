@@ -4,6 +4,7 @@ import (
 	"errors"
 	"math"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 )
@@ -92,6 +93,20 @@ func TestValidarCreacion(t *testing.T) {
 		{"coordenadas con longitud extra", func(c *CrearRuta) {
 			c.Destino.Punto.Coordinates = []float64{-74.0415, 4.7012, 0}
 		}, "destino.punto.coordinates"},
+		// MongoDB rechaza con "Duplicate vertices" un LineString con dos vértices
+		// seguidos iguales al crear el índice 2dsphere: sin esta regla era un 500.
+		{"trazado con dos vértices iguales", func(c *CrearRuta) {
+			c.Trazado.Coordinates = [][]float64{{-74.06, 4.64}, {-74.06, 4.64}}
+		}, "trazado.coordinates[1]"},
+		{"trazado con un vértice repetido seguido", func(c *CrearRuta) {
+			c.Trazado.Coordinates = [][]float64{{-74.0645, 4.6486}, {-74.06, 4.665}, {-74.06, 4.665}, {-74.0415, 4.7012}}
+		}, "trazado.coordinates[2]"},
+		{"trazado que vuelve a un punto anterior", func(c *CrearRuta) {
+			c.Trazado.Coordinates = [][]float64{{-74.0645, 4.6486}, {-74.06, 4.665}, {-74.0645, 4.6486}}
+		}, ""},
+		{"nombre de origen de 200 caracteres", func(c *CrearRuta) { c.Origen.Nombre = strings.Repeat("ñ", NombreMaximo) }, ""},
+		{"nombre de origen de 201 caracteres", func(c *CrearRuta) { c.Origen.Nombre = strings.Repeat("x", NombreMaximo+1) }, "origen.nombre"},
+		{"nombre de destino enorme", func(c *CrearRuta) { c.Destino.Nombre = strings.Repeat("x", 200000) }, "destino.nombre"},
 	}
 
 	for _, caso := range casos {
