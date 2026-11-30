@@ -116,17 +116,26 @@ func validarTrazado(trazado LineString) error {
 		return campoInvalido("trazado.coordinates", "debe tener al menos 2 posiciones")
 	}
 	for i, posicion := range trazado.Coordinates {
-		campo := fmt.Sprintf("trazado.coordinates[%d]", i)
-		if err := validarCoordenadas(campo, posicion); err != nil {
+		if err := validarCoordenadas(fmt.Sprintf("trazado.coordinates[%d]", i), posicion); err != nil {
 			return err
 		}
-		// MongoDB no indexa (2dsphere) un LineString con dos vértices seguidos iguales y
-		// lo rechaza al escribir: se avisa aquí con un 400 en vez de dejarlo llegar como 500.
-		if i > 0 && posicion[0] == trazado.Coordinates[i-1][0] && posicion[1] == trazado.Coordinates[i-1][1] {
-			return campoInvalido(campo, "no puede repetir el vértice anterior")
-		}
+	}
+	// MongoDB no indexa (2dsphere) un LineString cuyos vértices son todos el mismo punto: lo
+	// rechaza al escribir. Se avisa aquí con un 400 en vez de dejarlo llegar como 500. Un vértice
+	// repetido entre puntos distintos sí se acepta, y los proveedores viales a veces lo traen.
+	if todosIguales(trazado.Coordinates) {
+		return campoInvalido("trazado.coordinates", "debe tener al menos dos puntos distintos")
 	}
 	return nil
+}
+
+func todosIguales(posiciones [][]float64) bool {
+	for _, posicion := range posiciones[1:] {
+		if posicion[0] != posiciones[0][0] || posicion[1] != posiciones[0][1] {
+			return false
+		}
+	}
+	return true
 }
 
 func validarCoordenadas(campo string, coordenadas []float64) error {
