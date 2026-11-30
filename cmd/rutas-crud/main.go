@@ -9,6 +9,7 @@ import (
 	"time"
 
 	httpadapter "github.com/Subete-UD/trip-forge-crud/internal/adapters/http"
+	"github.com/Subete-UD/trip-forge-crud/internal/adapters/mid"
 	"github.com/Subete-UD/trip-forge-crud/internal/adapters/mongo"
 	"github.com/Subete-UD/trip-forge-crud/internal/app"
 	"github.com/Subete-UD/trip-forge-crud/internal/config"
@@ -41,7 +42,11 @@ func ejecutar() error {
 		return err
 	}
 
-	servicio := app.Nuevo(repositorio, nil)
+	generador, err := mid.Nuevo(cfg.MIDURL, cfg.GatewaySecret, cfg.MIDTimeout)
+	if err != nil {
+		return err
+	}
+	servicio := app.Nuevo(repositorio, generador)
 	manejador := httpadapter.Router(servicio, httpadapter.Opciones{
 		GatewaySecret: cfg.GatewaySecret,
 		CORSOrigins:   cfg.CORSOrigins,
