@@ -46,6 +46,17 @@ func Leer() Config {
 	}
 }
 
+// Advertencias lista las condiciones de la configuración que no impiden arrancar pero que
+// conviene ver en el log. Sin GATEWAY_SECRET el servicio queda abierto: no exige la cabecera
+// del gateway y cualquiera puede enviar un X-Usuario-Id.
+func (c Config) Advertencias() []string {
+	var avisos []string
+	if c.GatewaySecret == "" {
+		avisos = append(avisos, "GATEWAY_SECRET está vacío: no se exige X-Cluster-Secret y cualquier X-Usuario-Id se acepta; solo para desarrollo local")
+	}
+	return avisos
+}
+
 func variable(nombre, defecto string) string {
 	if valor := strings.TrimSpace(os.Getenv(nombre)); valor != "" {
 		return valor
