@@ -2,13 +2,15 @@
 
 API CRUD de rutas del grupo A (Súbete, Rutas y conductores). Es la única dueña de MongoDB: publica, consulta, edita y cierra rutas, y descuenta cupos de forma atómica para que dos reservas no compren el último asiento.
 
-> **Estado:** se está separando del monorepo `trip-forge`. El diagrama es la arquitectura objetivo; el avance está en el [tablero](https://github.com/orgs/Subete-UD/projects/2).
+> **Estado:** implementación hexagonal completa con dominio, casos de uso, adaptadores Mongo/HTTP/MID y semilla de demostración. El avance está en el [tablero](https://github.com/orgs/Subete-UD/projects/2).
 
 ## Arquitectura
 
 ![Arquitectura hexagonal del CRUD de rutas](docs/arquitectura.svg)
 
-Las dependencias apuntan hacia adentro: `adapters` usa `app`, `app` usa `domain`. Los puertos (`AlmacenRutas`, `GeneradorTrazado`) los declara `app`; Mongo y el cliente del MID los implementan. Un test de arquitectura falla si `domain` importa HTTP o Mongo.
+Las dependencias apuntan hacia adentro: `adapters` usa `app`, `app` usa `domain`. Los puertos (`AlmacenRutas`, `GeneradorTrazado`, `AlmacenSemilla`) los declara `app`; Mongo, el cliente del MID y el servidor HTTP los implementan.
+
+`internal/arquitectura_test.go` falla si `domain` importa HTTP, chi, Mongo o los adaptadores, o si `app` importa los adaptadores.
 
 ## Endpoints
 
@@ -20,14 +22,40 @@ Las dependencias apuntan hacia adentro: `adapters` usa `app`, `app` usa `domain`
 | `PATCH /rutas/{id}/cupos` | Suma o resta cupos de forma atómica | R-HU2 |
 | `GET /health` | Estado | |
 
-Contrato completo en [`api/rutas-crud.openapi.yaml`](api/rutas-crud.openapi.yaml). Errores con formato `{codigo, mensaje, detalle}` y coordenadas como `[longitud, latitud]`.
+Contrato completo en [`api/rutas-crud.openapi.yaml`](api/rutas-crud.openapi.yaml). Errores con formato `{codigo, mensaje, detalle}` y coordenadas como `[longitud, latitud]`. El contrato declara OAuth2 `clientCredentials` con `rutas:leer` y `rutas:escribir`; el token lo valida el gateway.
 
 ## Ejecutar y probar
 
 ```bash
 go test -race ./...        # las pruebas con Mongo exigen MONGODB_TEST_URI
 go run ./cmd/rutas-crud    # escucha en :8081
+go run ./cmd/seed          # carga las 15 rutas de demostración
+SEED_FORCE=1 go run ./cmd/seed  # reemplaza rutas que ya cambiaron
 ```
+
+En Windows, `-race` requiere cgo. Si no está disponible, ejecuta las pruebas en el contenedor que describe [`AGENTS.md`](AGENTS.md).
+
+### Docker
+
+```bash
+docker build -t crud .
+docker run --rm -p 8080:8080 \
+  -e HTTP_ADDR=:8080 \
+  -e MONGODB_URI=mongodb://host.docker.internal:27017 \
+  crud
+```
+
+La imagen es multi-stage, usa distroless y corre como `nonroot`.
+
+### CI
+
+`.github/workflows/ci.yml` corre en cada pull request:
+
+- `verify`: formato, contrato OpenAPI, `go vet`, `go test -race` con Mongo 8 y build.
+- `image`: construye la imagen sin publicarla.
+- `publish`: solo cuando el PR se fusiona; publica en GHCR con la etiqueta del commit y `main`.
+
+No hay jobs disparados por `push`.
 
 Para levantarlo junto con el MID y Mongo, usa [trip-forge-infra](https://github.com/Subete-UD/trip-forge-infra).
 
@@ -40,6 +68,8 @@ Para levantarlo junto con el MID y Mongo, usa [trip-forge-infra](https://github.
 | `MID_URL`, `MID_TIMEOUT_MS` | MID que genera el trazado |
 | `GATEWAY_SECRET` | Valor esperado en `X-Cluster-Secret` |
 | `CORS_ORIGINS` | Orígenes permitidos |
+| `MONGODB_TEST_URI` | Mongo para las pruebas de integración; si falta, se omiten |
+| `SEED_FORCE` | `1` permite reemplazar rutas que cambiaron al sembrar |
 
 ## Equipo
 
