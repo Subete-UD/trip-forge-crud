@@ -11,7 +11,9 @@ import (
 	"github.com/Subete-UD/trip-forge-crud/internal/domain"
 )
 
-// sembrar valida todas las rutas antes de escribir. Una ruta existente que
+// sembrar compara todas las rutas de la semilla con las almacenadas antes de escribir
+// ninguna. No aplica las reglas de publicación: la semilla es código del repositorio, no
+// entrada de un cliente. Una ruta existente que
 // coincide con la semilla se refresca sin exigir SEED_FORCE: solo cambia su
 // salida, que se recalcula relativa a ahora. Si difiere en algún dato de
 // dominio, por una reserva, una edición o un cierre, aborta sin reemplazar
