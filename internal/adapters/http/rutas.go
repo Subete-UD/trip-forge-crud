@@ -98,11 +98,8 @@ func obtenerRuta(servicio app.ServicioRutas) http.HandlerFunc {
 func actualizarRuta(servicio app.ServicioRutas) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := chi.URLParam(r, "id")
+		// Sin identidad no se rechaza aquí: el caso de uso responde 404 si la ruta no existe y 403 si existe.
 		identidad := usuarioAutenticado(r)
-		if identidad == "" {
-			responderError(w, r, domain.ErrNoAutorizado, id)
-			return
-		}
 		var solicitud actualizarRutaSolicitud
 		if err := decodificar(w, r, &solicitud); err != nil {
 			responderError(w, r, err, id)
@@ -126,10 +123,6 @@ func cerrarRuta(servicio app.ServicioRutas) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := chi.URLParam(r, "id")
 		identidad := usuarioAutenticado(r)
-		if identidad == "" {
-			responderError(w, r, domain.ErrNoAutorizado, id)
-			return
-		}
 		if err := servicio.CerrarRuta(r.Context(), id, identidad); err != nil {
 			responderError(w, r, err, id)
 			return
