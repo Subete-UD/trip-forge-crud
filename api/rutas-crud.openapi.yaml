@@ -23,14 +23,19 @@ info:
     exige `X-Usuario-Id`; sin él la comprobación queda desactivada solo para
     desarrollo local y se acepta `conductorId` en el cuerpo.
 
+    Autorización: el gateway valida un token OAuth2 de client credentials y
+    reenvía la identidad en `X-Usuario-Id`. Los alcances publicados son
+    `rutas:leer` para las lecturas y `rutas:escribir` para las escrituras.
+    El proceso sigue exigiendo `X-Cluster-Secret` cuando define
+    `GATEWAY_SECRET`; ese secreto no viaja al cliente.
+
     Idempotencia de cupos: queda pendiente con Reservas. El contrato actual
     mantiene `delta` y no acepta todavía una clave de idempotencia.
 servers:
   - url: http://127.0.0.1:8081
     description: Proceso local del CRUD, usado por el visor OpenAPI
-security:
-  - {}
-  - clusterSecret: []
+# Cada operación declara su alcance; /health es pública.
+security: []
 tags:
   - name: salud
   - name: rutas
@@ -457,6 +462,18 @@ components:
         Cabecera compartida del gateway. Solo es obligatoria cuando el proceso
         define `GATEWAY_SECRET`; el nombre es provisional hasta el acuerdo con
         el clúster.
+    clientCredentials:
+      type: oauth2
+      description: |
+        Token de client credentials emitido por el emisor del clúster y
+        validado por el gateway. El CRUD no valida el token: recibe la
+        identidad y el secreto interno del gateway.
+      flows:
+        clientCredentials:
+          tokenUrl: http://127.0.0.1:8080/token
+          scopes:
+            rutas:leer: Consultar rutas y su detalle.
+            rutas:escribir: Publicar, editar, cerrar rutas y ajustar cupos.
   headers:
     X-Request-Id:
       description: Identificador de la solicitud, propio o generado por el servidor; también viaja en las respuestas de error
