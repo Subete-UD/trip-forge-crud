@@ -416,11 +416,14 @@ func actualizacionDeRuta(id, identidad string, cambios domain.ActualizarRuta) (b
 		{Key: "estado", Value: bson.D{{Key: "$ne", Value: string(domain.Cerrada)}}},
 		{Key: "$expr", Value: bson.D{{Key: "$gte", Value: bson.A{cambios.CuposTotales, comprometidos}}}},
 	}
+	// En un pipeline, un texto que empieza con $ se evalúa como expresión ($campo es
+	// una ruta de campo, $$x una variable). Los lugares y el trazado vienen del
+	// cliente, así que van dentro de $literal para guardarse tal cual.
 	pipeline := mongodriver.Pipeline{
 		bson.D{{Key: "$set", Value: bson.D{
-			{Key: "origen", Value: cambios.Origen},
-			{Key: "destino", Value: cambios.Destino},
-			{Key: "trazado", Value: cambios.Trazado},
+			{Key: "origen", Value: literal(cambios.Origen)},
+			{Key: "destino", Value: literal(cambios.Destino)},
+			{Key: "trazado", Value: literal(cambios.Trazado)},
 			{Key: "salida", Value: cambios.Salida.UTC()},
 			{Key: "cuposTotales", Value: cambios.CuposTotales},
 			{Key: "cuposDisponibles", Value: disponibles},
@@ -429,6 +432,11 @@ func actualizacionDeRuta(id, identidad string, cambios domain.ActualizarRuta) (b
 		}}},
 	}
 	return filtro, pipeline
+}
+
+// literal le dice al pipeline que guarde el valor sin interpretarlo.
+func literal(valor any) bson.D {
+	return bson.D{{Key: "$literal", Value: valor}}
 }
 
 // cierreDeRuta exige propiedad y cero cupos comprometidos en la misma escritura
