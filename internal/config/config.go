@@ -29,6 +29,9 @@ type Config struct {
 	MongoDBDB     string
 	MIDURL        string
 	MIDTimeout    time.Duration
+	GatewayURL    string
+	MIDClientID   string
+	MIDSecret     string
 	GatewaySecret string
 	CORSOrigins   []string
 }
@@ -41,6 +44,9 @@ func Leer() Config {
 		MongoDBDB:     variable("MONGODB_DB", defectoMongoDB),
 		MIDURL:        variable("MID_URL", defectoMIDURL),
 		MIDTimeout:    plazoMID(),
+		GatewayURL:    variable("GATEWAY_URL", ""),
+		MIDClientID:   variable("MID_CLIENT_ID", ""),
+		MIDSecret:     variable("MID_CLIENT_SECRET", ""),
 		GatewaySecret: strings.TrimSpace(os.Getenv("GATEWAY_SECRET")),
 		CORSOrigins:   origenesCORS(),
 	}

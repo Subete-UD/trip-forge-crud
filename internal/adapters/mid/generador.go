@@ -31,6 +31,7 @@ type Generador struct {
 	url     string
 	secreto string
 	cliente *http.Client
+	tokens  *tokensGateway
 }
 
 // Nuevo valida la URL y el plazo, y deja el cliente HTTP sin redirecciones para
@@ -41,6 +42,8 @@ func Nuevo(baseURL, secreto string, plazo time.Duration) (*Generador, error) {
 		base == nil ||
 		(base.Scheme != "http" && base.Scheme != "https") ||
 		base.Host == "" ||
+		base.User != nil ||
+		base.ForceQuery ||
 		base.RawQuery != "" ||
 		base.Fragment != "" ||
 		plazo <= 0 {
@@ -58,6 +61,21 @@ func Nuevo(baseURL, secreto string, plazo time.Duration) (*Generador, error) {
 	}, nil
 }
 
+// NuevoConGateway configura la generación de trazados con credenciales de servicio.
+func NuevoConGateway(baseURL, clientID, clientSecret string, plazo time.Duration) (*Generador, error) {
+	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	g, err := Nuevo(baseURL, "", plazo)
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(clientID) == "" || strings.TrimSpace(clientSecret) == "" {
+		return nil, errors.New("mid vial: MID_CLIENT_ID y MID_CLIENT_SECRET son obligatorios con GATEWAY_URL")
+	}
+	g.url = baseURL + "/rutas-mid/interno/trazados"
+	g.tokens = &tokensGateway{url: baseURL + "/token", id: clientID, secreto: clientSecret}
+	return g, nil
+}
+
 var _ app.GeneradorTrazado = (*Generador)(nil)
 
 // Generar pide el trazado al MID. Un 422 significa que no hay trayecto vial;
@@ -68,22 +86,11 @@ func (g *Generador) Generar(ctx context.Context, origen, destino domain.Punto) (
 	if err != nil {
 		return domain.LineString{}, fmt.Errorf("%w: petición interna inválida", app.ErrDependenciaNoDisponible)
 	}
-	peticion, err := http.NewRequestWithContext(ctx, http.MethodPost, g.url, bytes.NewReader(cuerpo))
+	ctx, cancelar := context.WithTimeout(ctx, g.cliente.Timeout)
+	defer cancelar()
+	respuesta, err := g.pedirTrazado(ctx, cuerpo)
 	if err != nil {
-		return domain.LineString{}, fmt.Errorf("%w: petición interna inválida", app.ErrDependenciaNoDisponible)
-	}
-	peticion.Header.Set("Content-Type", "application/json")
-	peticion.Header.Set("Accept", "application/json")
-	if g.secreto != "" {
-		peticion.Header.Set(cabeceraSecreto, g.secreto)
-	}
-	if id := app.RequestIDDe(ctx); id != "" {
-		peticion.Header.Set(cabeceraRequestID, id)
-	}
-
-	respuesta, err := g.cliente.Do(peticion)
-	if err != nil {
-		return domain.LineString{}, fmt.Errorf("%w: MID vial sin respuesta", app.ErrDependenciaNoDisponible)
+		return domain.LineString{}, err
 	}
 	defer respuesta.Body.Close()
 
@@ -106,4 +113,48 @@ func (g *Generador) Generar(ctx context.Context, origen, destino domain.Punto) (
 		return domain.LineString{}, fmt.Errorf("%w: MID devolvió un trazado inválido", app.ErrDependenciaNoDisponible)
 	}
 	return trazado, nil
+}
+
+func (g *Generador) pedirTrazado(ctx context.Context, cuerpo []byte) (*http.Response, error) {
+	if g.tokens == nil {
+		return g.enviarTrazado(ctx, cuerpo, "")
+	}
+	token, err := g.tokens.obtener(ctx, g.cliente, "")
+	if err != nil {
+		return nil, err
+	}
+	respuesta, err := g.enviarTrazado(ctx, cuerpo, token)
+	if err != nil || respuesta.StatusCode != http.StatusUnauthorized {
+		return respuesta, err
+	}
+	respuesta.Body.Close()
+
+	token, err = g.tokens.obtener(ctx, g.cliente, token)
+	if err != nil {
+		return nil, err
+	}
+	return g.enviarTrazado(ctx, cuerpo, token)
+}
+
+func (g *Generador) enviarTrazado(ctx context.Context, cuerpo []byte, token string) (*http.Response, error) {
+	peticion, err := http.NewRequestWithContext(ctx, http.MethodPost, g.url, bytes.NewReader(cuerpo))
+	if err != nil {
+		return nil, fmt.Errorf("%w: petición interna inválida", app.ErrDependenciaNoDisponible)
+	}
+	peticion.Header.Set("Content-Type", "application/json")
+	peticion.Header.Set("Accept", "application/json")
+	if g.secreto != "" {
+		peticion.Header.Set(cabeceraSecreto, g.secreto)
+	}
+	if token != "" {
+		peticion.Header.Set("Authorization", "Bearer "+token)
+	}
+	if id := app.RequestIDDe(ctx); id != "" {
+		peticion.Header.Set(cabeceraRequestID, id)
+	}
+	respuesta, err := g.cliente.Do(peticion)
+	if err != nil {
+		return nil, fmt.Errorf("%w: MID vial sin respuesta", app.ErrDependenciaNoDisponible)
+	}
+	return respuesta, nil
 }

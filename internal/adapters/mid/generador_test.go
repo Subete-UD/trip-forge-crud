@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -21,6 +22,73 @@ var (
 )
 
 const trazadoValido = `{"type":"LineString","coordinates":[[-74.0645,4.6486],[-74.0415,4.7012]]}`
+
+func TestGenerarPorGatewayRenuevaTokenYReutilizaElNuevo(t *testing.T) {
+	var emitidos, trazados atomic.Int32
+	gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.Header.Get(cabeceraSecreto) != "" {
+			t.Errorf("petición incorrecta al gateway: %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		switch r.URL.Path {
+		case "/token":
+			if err := r.ParseForm(); err != nil {
+				t.Errorf("formulario inválido: %v", err)
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			for nombre, valor := range map[string]string{
+				"grant_type": "client_credentials", "client_id": "rutas-crud",
+				"client_secret": "credencial-de-prueba", "scope": "rutas:trazados",
+			} {
+				if r.Form.Get(nombre) != valor {
+					t.Errorf("valor incorrecto de %s", nombre)
+				}
+			}
+			fmt.Fprintf(w, `{"access_token":"token-%d","expires_in":300}`, emitidos.Add(1))
+		case "/rutas-mid/interno/trazados":
+			llamada := trazados.Add(1)
+			esperado := "Bearer token-2"
+			if llamada == 1 {
+				esperado = "Bearer token-1"
+			}
+			if r.Header.Get("Authorization") != esperado || r.Header.Get(cabeceraRequestID) != "trazado-123" {
+				t.Errorf("cabeceras incorrectas en la llamada %d", llamada)
+			}
+			var puntos map[string]domain.Punto
+			if err := json.NewDecoder(r.Body).Decode(&puntos); err != nil || len(puntos) != 2 {
+				t.Errorf("cuerpo incorrecto en la llamada %d: %v", llamada, err)
+			}
+			switch llamada {
+			case 1:
+				w.WriteHeader(http.StatusUnauthorized)
+			case 2:
+				fmt.Fprint(w, trazadoValido)
+			default:
+				w.WriteHeader(http.StatusUnprocessableEntity)
+			}
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer gateway.Close()
+
+	generador, err := NuevoConGateway(gateway.URL+"/", "rutas-crud", "credencial-de-prueba", time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := app.ConRequestID(context.Background(), "trazado-123")
+	if _, err := generador.Generar(ctx, puntoOrigen, puntoDestino); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := generador.Generar(ctx, puntoOrigen, puntoDestino); !errors.Is(err, app.ErrSinRutaVial) {
+		t.Fatalf("se esperaba ErrSinRutaVial, se obtuvo %v", err)
+	}
+	if emitidos.Load() != 2 || trazados.Load() != 3 {
+		t.Fatalf("peticiones al gateway: token=%d, trazado=%d", emitidos.Load(), trazados.Load())
+	}
+}
 
 func TestGenerarExitoso(t *testing.T) {
 	var recibido struct {
