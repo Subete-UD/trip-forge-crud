@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	cabeceraSecreto   = "X-Cluster-Secret"
+	cabeceraSecreto   = "X-Gateway-Secret"
 	cabeceraRequestID = "X-Request-Id"
 
 	// maxRespuesta acota cuánto se lee del MID para no consumir memoria con una

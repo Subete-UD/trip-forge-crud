@@ -311,14 +311,14 @@ func TestCrearRutaConCabeceraAjena(t *testing.T) {
 func TestCrearRutaConGatewayActivo(t *testing.T) {
 	servicio := &servicioFalso{}
 	manejador := Router(servicio, Opciones{GatewaySecret: "secreto"})
-	obligatorio := map[string]string{"X-Cluster-Secret": "secreto"}
+	obligatorio := map[string]string{"X-Gateway-Secret": "secreto"}
 
 	rec := peticion(manejador, http.MethodPost, "/rutas", cuerpoCreacion(), obligatorio)
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("sin identidad: estado = %d", rec.Code)
 	}
 
-	cabeceras := map[string]string{"X-Cluster-Secret": "secreto", "X-Usuario-Id": "usr-12"}
+	cabeceras := map[string]string{"X-Gateway-Secret": "secreto", "X-Usuario-Id": "usr-12"}
 	rec = peticion(manejador, http.MethodPost, "/rutas", cuerpoCreacion(), cabeceras)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("con identidad: estado = %d: %s", rec.Code, rec.Body.String())
@@ -675,10 +675,10 @@ func TestSecretoGatewayProtegeElRouter(t *testing.T) {
 	if rec := peticion(manejador, http.MethodGet, "/rutas", nil, nil); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("rutas sin secreto = %d", rec.Code)
 	}
-	if rec := peticion(manejador, http.MethodGet, "/rutas", nil, map[string]string{"X-Cluster-Secret": "otro"}); rec.Code != http.StatusUnauthorized {
+	if rec := peticion(manejador, http.MethodGet, "/rutas", nil, map[string]string{"X-Gateway-Secret": "otro"}); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("rutas con secreto incorrecto = %d", rec.Code)
 	}
-	if rec := peticion(manejador, http.MethodGet, "/rutas", nil, map[string]string{"X-Cluster-Secret": "secreto"}); rec.Code != http.StatusOK {
+	if rec := peticion(manejador, http.MethodGet, "/rutas", nil, map[string]string{"X-Gateway-Secret": "secreto"}); rec.Code != http.StatusOK {
 		t.Fatalf("rutas con secreto = %d", rec.Code)
 	}
 

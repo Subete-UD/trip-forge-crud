@@ -102,7 +102,7 @@ func TestGenerarExitoso(t *testing.T) {
 		if r.Header.Get("Content-Type") != "application/json" {
 			t.Fatalf("Content-Type = %q", r.Header.Get("Content-Type"))
 		}
-		if r.Header.Get(cabeceraSecreto) != "secreto" {
+		if r.Header.Get("X-Gateway-Secret") != "secreto" {
 			t.Fatalf("secreto = %q", r.Header.Get(cabeceraSecreto))
 		}
 		if r.Header.Get(cabeceraRequestID) != "solicitud-123" {
