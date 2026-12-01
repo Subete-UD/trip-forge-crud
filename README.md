@@ -79,7 +79,14 @@ Mantiene Jhojan Aragón (`@Jhojan98`). Revisa Yader Quiroga (`@YeyoDev99`). Todo
 
 ## Despliegue en AWS
 
-Amazon ECS Express Mode ejecuta el contenedor en Fargate y proporciona una URL HTTPS para el gateway. Las imágenes de ECS se publican en Amazon ECR. También se publican en GHCR para el Compose del proyecto. Las credenciales temporales de GitHub Actions se obtienen por OIDC en el entorno `production`.
+Amazon ECS Express Mode ejecuta el contenedor en Fargate y proporciona una URL HTTPS para el gateway. Las imágenes de ECS se publican en Amazon ECR. También se publican en GHCR para el Compose del proyecto. Las credenciales temporales de GitHub Actions se obtienen por OIDC en el entorno `production-runtime`.
 
 - Al abrir o actualizar un PR hacia `main`, Actions valida Go y OpenAPI, ejecuta las pruebas y construye la imagen.
-- Al fusionarlo, Actions publica la imagen con el SHA fusionado, actualiza `rutas-crud` en ECS y comprueba que `/health` devuelva HTTP 200. La configuración y los secretos del servicio se administran en AWS.
+- Al fusionarlo, Actions inicia automáticamente el despliegue desde `main`. El job publica la imagen con el SHA fusionado, actualiza `rutas-crud` en ECS y comprueba que `/health` devuelva HTTP 200.
+
+En GitHub, abre **Settings → Environments → production-runtime**. Guarda los valores normales en **Variables** y las credenciales en **Secrets**. Cada despliegue aplica los valores gestionados y actualiza los parámetros cifrados de AWS cuando cambian. La revisión de ECS guarda las referencias de SSM. Las claves opcionales se activan con la configuración correspondiente.
+
+- Variables gestionadas: `HTTP_ADDR`, `MID_URL`, `MONGODB_DB`, `CORS_ORIGINS`, `GATEWAY_URL`, `MID_CLIENT_ID`.
+- Secretos gestionados: `GATEWAY_SECRET`, `MONGODB_URI`, `MID_CLIENT_SECRET`.
+
+El secreto compartido `GATEWAY_SECRET` se sincroniza desde este repositorio. El MID usa el mismo parámetro de AWS. Coordina el despliegue de ambos servicios al rotarlo. Para activar el trazado por KrakenD, define `GATEWAY_URL`, `MID_CLIENT_ID` y `MID_CLIENT_SECRET` con un cliente de alcance `rutas:trazados`.
