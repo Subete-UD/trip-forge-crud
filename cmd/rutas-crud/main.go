@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log"
 	"os"
 	"os/signal"
@@ -30,6 +31,20 @@ func ejecutar() error {
 		log.Printf("rutas-crud: advertencia: %s", aviso)
 	}
 
+	var generador *mid.Generador
+	var err error
+	if cfg.GatewayURL != "" {
+		generador, err = mid.NuevoConGateway(cfg.GatewayURL, cfg.MIDClientID, cfg.MIDSecret, cfg.MIDTimeout)
+	} else {
+		if cfg.MIDClientID != "" || cfg.MIDSecret != "" {
+			return errors.New("MID_CLIENT_ID y MID_CLIENT_SECRET requieren GATEWAY_URL")
+		}
+		generador, err = mid.Nuevo(cfg.MIDURL, cfg.GatewaySecret, cfg.MIDTimeout)
+	}
+	if err != nil {
+		return err
+	}
+
 	repositorio, err := mongo.Abrir(ctx, cfg.MongoDBURI, cfg.MongoDBDB)
 	if err != nil {
 		return err
@@ -45,10 +60,6 @@ func ejecutar() error {
 		return err
 	}
 
-	generador, err := mid.Nuevo(cfg.MIDURL, cfg.GatewaySecret, cfg.MIDTimeout)
-	if err != nil {
-		return err
-	}
 	servicio := app.Nuevo(repositorio, generador)
 	manejador := httpadapter.Router(servicio, httpadapter.Opciones{
 		GatewaySecret: cfg.GatewaySecret,

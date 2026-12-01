@@ -65,7 +65,9 @@ Para levantarlo junto con el MID y Mongo, usa [trip-forge-infra](https://github.
 | --- | --- |
 | `HTTP_ADDR` | Dirección de escucha (`:8081`) |
 | `MONGODB_URI`, `MONGODB_DB` | Conexión a Mongo |
-| `MID_URL`, `MID_TIMEOUT_MS` | MID que genera el trazado |
+| `MID_URL` | Origen directo del MID para desarrollo aislado |
+| `MID_TIMEOUT_MS` | Plazo de la generación de trazado, incluida la autenticación |
+| `GATEWAY_URL`, `MID_CLIENT_ID`, `MID_CLIENT_SECRET` | URL de KrakenD y credenciales para generar trazados en el clúster. El emisor debe conceder `rutas:trazados` |
 | `GATEWAY_SECRET` | Valor esperado en `X-Cluster-Secret` |
 | `CORS_ORIGINS` | Orígenes permitidos |
 | `MONGODB_TEST_URI` | Mongo para las pruebas de integración; si falta, se omiten |
