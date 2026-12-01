@@ -28,7 +28,7 @@ func TestCORSPreflightPermitido(t *testing.T) {
 	if !strings.Contains(rec.Header().Get("Access-Control-Allow-Methods"), "PATCH") {
 		t.Fatalf("Allow-Methods = %q", rec.Header().Get("Access-Control-Allow-Methods"))
 	}
-	if !strings.Contains(rec.Header().Get("Access-Control-Allow-Headers"), "X-Cluster-Secret") {
+	if !strings.Contains(rec.Header().Get("Access-Control-Allow-Headers"), "X-Gateway-Secret") {
 		t.Fatalf("Allow-Headers = %q", rec.Header().Get("Access-Control-Allow-Headers"))
 	}
 }

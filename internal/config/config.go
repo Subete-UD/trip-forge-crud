@@ -58,7 +58,7 @@ func Leer() Config {
 func (c Config) Advertencias() []string {
 	var avisos []string
 	if c.GatewaySecret == "" {
-		avisos = append(avisos, "GATEWAY_SECRET está vacío: no se exige X-Cluster-Secret y cualquier X-Usuario-Id se acepta; solo para desarrollo local")
+		avisos = append(avisos, "GATEWAY_SECRET está vacío: no se exige X-Gateway-Secret y cualquier X-Usuario-Id se acepta; solo para desarrollo local")
 	}
 	return avisos
 }

@@ -19,14 +19,14 @@ info:
     las operaciones de edición y cierre leen la identidad de la cabecera
     `X-Usuario-Id` y exigen que coincida con `conductorId`. Si el proceso
     define `GATEWAY_SECRET`, toda petición distinta de `/health` debe traer
-    `X-Cluster-Secret`. Cuando el secreto está activo, `POST /rutas` también
+    `X-Gateway-Secret`. Cuando el secreto está activo, `POST /rutas` también
     exige `X-Usuario-Id`; sin él la comprobación queda desactivada solo para
     desarrollo local y se acepta `conductorId` en el cuerpo.
 
     Autorización: el gateway valida un token OAuth2 de client credentials y
     reenvía la identidad en `X-Usuario-Id`. Los alcances publicados son
     `rutas:leer` para las lecturas y `rutas:escribir` para las escrituras.
-    El proceso sigue exigiendo `X-Cluster-Secret` cuando define
+    El proceso sigue exigiendo `X-Gateway-Secret` cuando define
     `GATEWAY_SECRET`; ese secreto no viaja al cliente.
 
     Idempotencia de cupos: queda pendiente con Reservas. El contrato actual
@@ -489,7 +489,7 @@ components:
     clusterSecret:
       type: apiKey
       in: header
-      name: X-Cluster-Secret
+      name: X-Gateway-Secret
       description: |
         Cabecera compartida del gateway. Solo es obligatoria cuando el proceso
         define `GATEWAY_SECRET`; el nombre es provisional hasta el acuerdo con
@@ -576,7 +576,7 @@ components:
     NoAutenticado:
       description: |
         Falta el token OAuth2 o no es válido. Cuando el proceso define
-        `GATEWAY_SECRET`, también ocurre si falta `X-Cluster-Secret` o no
+        `GATEWAY_SECRET`, también ocurre si falta `X-Gateway-Secret` o no
         coincide.
       headers:
         X-Request-Id:
