@@ -31,9 +31,14 @@ sync_secret() {
   fi
 
   if [[ -z "${version:-}" ]]; then
-    version="$(SSM_INPUT_VALUE="$value" jq -n --arg path "$path" \
-      '{Name:$path, Value:env.SSM_INPUT_VALUE, Type:"SecureString", Overwrite:true}' \
-      | aws ssm put-parameter --cli-input-json file:///dev/stdin --query Version --output text)"
+    version="$(
+      umask 077
+      input="$(mktemp)"
+      trap 'rm -f -- "$input"' EXIT
+      SSM_INPUT_VALUE="$value" jq -n --arg path "$path" \
+        '{Name:$path, Value:env.SSM_INPUT_VALUE, Type:"SecureString", Overwrite:true}' > "$input"
+      aws ssm put-parameter --cli-input-json "file://$input" --query Version --output text
+    )"
   fi
   [[ "$version" =~ ^[1-9][0-9]*$ ]]
   secret_refs="$(jq -c --arg key "$key" --arg arn "$arn_prefix$path" \
@@ -44,19 +49,13 @@ sync_secret() {
 
 managed_env=(HTTP_ADDR MID_URL MONGODB_DB CORS_ORIGINS GATEWAY_URL MID_CLIENT_ID)
 managed_secrets=(GATEWAY_SECRET MONGODB_URI MID_CLIENT_SECRET)
-require_config HTTP_ADDR MONGODB_DB GATEWAY_SECRET MONGODB_URI
-if [[ -n "${GATEWAY_URL:-}" ]]; then
-  require_config MID_CLIENT_ID MID_CLIENT_SECRET
-else
-  require_config MID_URL
-  unset MID_CLIENT_ID
-fi
+require_config HTTP_ADDR MONGODB_DB GATEWAY_SECRET MONGODB_URI GATEWAY_URL MID_CLIENT_ID MID_CLIENT_SECRET
+# Retira la variable del contenedor al migrar revisiones antiguas.
+unset MID_URL
 
 sync_secret GATEWAY_SECRET gateway-secret
 sync_secret MONGODB_URI mongodb-uri
-if [[ -n "${GATEWAY_URL:-}" ]]; then
-  sync_secret MID_CLIENT_SECRET crud-mid-client-secret
-fi
+sync_secret MID_CLIENT_SECRET crud-mid-client-secret
 
 env_keys="$(jq -cn --args '$ARGS.positional' "${managed_env[@]}" SSM_PARAMETER_VERSIONS)"
 secret_keys="$(jq -cn --args '$ARGS.positional' "${managed_secrets[@]}")"

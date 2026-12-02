@@ -51,8 +51,7 @@ func ejecutar() error {
 		return err
 	}
 	imprimirResumen(cfg.MongoDBDB, semilla)
-	fmt.Printf("seed: consulta de demostración:\n  curl '%s%s'\n",
-		cfg.MIDURL, consultaDemo(semilla))
+	fmt.Printf("seed: consulta de demostración por KrakenD: /rutas-mid%s\n", consultaDemo(semilla))
 	return nil
 }
 

@@ -12,7 +12,6 @@ const (
 	defectoHTTPAddr = "127.0.0.1:8081"
 	defectoMongoURI = "mongodb://127.0.0.1:27017"
 	defectoMongoDB  = "trip_forge"
-	defectoMIDURL   = "http://127.0.0.1:8082"
 	defectoMIDPlazo = 5 * time.Second
 )
 
@@ -27,7 +26,6 @@ type Config struct {
 	HTTPAddr      string
 	MongoDBURI    string
 	MongoDBDB     string
-	MIDURL        string
 	MIDTimeout    time.Duration
 	GatewayURL    string
 	MIDClientID   string
@@ -42,7 +40,6 @@ func Leer() Config {
 		HTTPAddr:      variable("HTTP_ADDR", defectoHTTPAddr),
 		MongoDBURI:    variable("MONGODB_URI", defectoMongoURI),
 		MongoDBDB:     variable("MONGODB_DB", defectoMongoDB),
-		MIDURL:        variable("MID_URL", defectoMIDURL),
 		MIDTimeout:    plazoMID(),
 		GatewayURL:    variable("GATEWAY_URL", ""),
 		MIDClientID:   variable("MID_CLIENT_ID", ""),

@@ -13,7 +13,6 @@ func limpiarEntorno(t *testing.T) {
 		"HTTP_ADDR",
 		"MONGODB_URI",
 		"MONGODB_DB",
-		"MID_URL",
 		"MID_TIMEOUT_MS",
 		"GATEWAY_SECRET",
 		"CORS_ORIGINS",
@@ -36,9 +35,6 @@ func TestLeerUsaValoresPorDefecto(t *testing.T) {
 	if cfg.MongoDBDB != "trip_forge" {
 		t.Fatalf("MONGODB_DB = %q", cfg.MongoDBDB)
 	}
-	if cfg.MIDURL != "http://127.0.0.1:8082" {
-		t.Fatalf("MID_URL = %q", cfg.MIDURL)
-	}
 	if cfg.MIDTimeout != 5*time.Second {
 		t.Fatalf("MID_TIMEOUT_MS = %v", cfg.MIDTimeout)
 	}
@@ -56,7 +52,6 @@ func TestLeerTomaElEntorno(t *testing.T) {
 	t.Setenv("HTTP_ADDR", "  :9000  ")
 	t.Setenv("MONGODB_URI", "mongodb://mongo:27017")
 	t.Setenv("MONGODB_DB", "rutas")
-	t.Setenv("MID_URL", "http://mid:8082/")
 	t.Setenv("MID_TIMEOUT_MS", "2500")
 	t.Setenv("GATEWAY_SECRET", "  secreto  ")
 	t.Setenv("CORS_ORIGINS", "http://a:1/, http://b:2")
@@ -68,9 +63,6 @@ func TestLeerTomaElEntorno(t *testing.T) {
 	}
 	if cfg.MongoDBURI != "mongodb://mongo:27017" || cfg.MongoDBDB != "rutas" {
 		t.Fatalf("MongoDB = %q / %q", cfg.MongoDBURI, cfg.MongoDBDB)
-	}
-	if cfg.MIDURL != "http://mid:8082/" {
-		t.Fatalf("MID_URL = %q", cfg.MIDURL)
 	}
 	if cfg.MIDTimeout != 2500*time.Millisecond {
 		t.Fatalf("MID_TIMEOUT_MS = %v", cfg.MIDTimeout)
