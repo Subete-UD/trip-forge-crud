@@ -39,8 +39,8 @@ En Windows, `-race` requiere cgo. Si no está disponible, ejecuta las pruebas en
 
 ```bash
 docker build -t crud .
-docker run --rm -p 8080:8080 \
-  -e HTTP_ADDR=:8080 \
+docker run --rm -p 8081:8081 \
+  -e HTTP_ADDR=:8081 \
   -e MONGODB_URI=mongodb://host.docker.internal:27017 \
   crud
 ```
@@ -58,6 +58,15 @@ La imagen es multi-stage, usa distroless y corre como `nonroot`.
 No hay jobs disparados por `push`.
 
 Para levantarlo junto con el MID y Mongo, usa [trip-forge-infra](https://github.com/Subete-UD/trip-forge-infra).
+
+## Integración con el clúster
+
+Este CRUD es parte del **Grupo A (Rutas y conductores)** del clúster Súbete. Es la única fuente de verdad para rutas y cupos:
+
+- **MID Rutas** (mismo grupo): consulta rutas para búsqueda compatible y panel del conductor.
+- **MID Reservas** (Grupo C): consulta `GET /rutas/{id}` y descuenta cupos con `PATCH /rutas/{id}/cupos` al reservar.
+
+Ver [arquitectura del clúster completo](https://github.com/Subete-UD/trip-forge-infra/blob/main/docs/arquitectura-cluster.svg) y [matriz de integraciones](https://github.com/Subete-UD/trip-forge-infra#matriz-de-integraciones) para detalles.
 
 ## Variables de entorno
 
@@ -79,7 +88,7 @@ Mantiene Jhojan Aragón (`@Jhojan98`). Revisa Yader Quiroga (`@YeyoDev99`). Todo
 
 ## Despliegue en AWS
 
-Amazon ECS Express Mode ejecuta el contenedor en Fargate y proporciona una URL HTTPS para el gateway. Las imágenes de ECS se publican en Amazon ECR. También se publican en GHCR para el Compose del proyecto. Las credenciales temporales de GitHub Actions se obtienen por OIDC en el entorno `production-runtime`.
+Amazon ECS Express Mode ejecuta el contenedor en Fargate y proporciona una URL HTTPS pública para el servicio. Las imágenes de ECS se publican en Amazon ECR. También se publican en GHCR para el Compose del proyecto. Las credenciales temporales de GitHub Actions se obtienen por OIDC en el entorno `production-runtime`.
 
 - Al abrir o actualizar un PR hacia `main`, Actions valida Go y OpenAPI, ejecuta las pruebas y construye la imagen.
 - Al fusionarlo, Actions inicia automáticamente el despliegue desde `main`. El job publica la imagen con el SHA fusionado, actualiza `rutas-crud` en ECS y comprueba que `/health` devuelva HTTP 200.
