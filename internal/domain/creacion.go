@@ -1,8 +1,6 @@
 package domain
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"fmt"
 	"math"
 	"strings"
@@ -71,18 +69,13 @@ func ValidarPunto(campo string, punto Punto) error {
 	return validarCoordenadas(campo+".coordinates", punto.Coordinates)
 }
 
-// Nueva valida la entrada, normaliza la salida a UTC y construye la ruta que se
-// persiste. El identificador tiene el prefijo "ruta-" que exige el contrato.
+// Nueva valida la entrada y construye la ruta con la salida en UTC.
+// El almacén asigna el identificador al publicar la ruta.
 func Nueva(c CrearRuta, ahora time.Time) (Ruta, error) {
 	if err := c.Validar(ahora); err != nil {
 		return Ruta{}, err
 	}
-	id, err := nuevoID()
-	if err != nil {
-		return Ruta{}, err
-	}
 	return Ruta{
-		ID:               id,
 		ConductorID:      strings.TrimSpace(c.ConductorID),
 		Origen:           c.Origen,
 		Destino:          c.Destino,
@@ -150,12 +143,4 @@ func validarCoordenadas(campo string, coordenadas []float64) error {
 		return campoInvalido(campo, "la latitud debe estar entre -90 y 90")
 	}
 	return nil
-}
-
-func nuevoID() (string, error) {
-	var bytes [8]byte
-	if _, err := rand.Read(bytes[:]); err != nil {
-		return "", fmt.Errorf("generar el identificador de la ruta: %w", err)
-	}
-	return "ruta-" + hex.EncodeToString(bytes[:]), nil
 }

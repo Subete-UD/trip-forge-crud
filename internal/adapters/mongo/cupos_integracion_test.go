@@ -57,6 +57,15 @@ func nuevoAmbiente(t *testing.T) *ambiente {
 
 func crearRuta(t *testing.T, ambiente *ambiente, cupos int) domain.Ruta {
 	t.Helper()
+	ruta, err := ambiente.repo.Publicar(context.Background(), rutaParaPublicar(t, cupos))
+	if err != nil {
+		t.Fatalf("guardar la ruta: %v", err)
+	}
+	return ruta
+}
+
+func rutaParaPublicar(t *testing.T, cupos int) domain.Ruta {
+	t.Helper()
 	ahora := time.Now()
 	entrada := domain.CrearRuta{
 		ConductorID: "usr-12",
@@ -83,9 +92,6 @@ func crearRuta(t *testing.T, ambiente *ambiente, cupos int) domain.Ruta {
 	ruta, err := domain.Nueva(entrada, ahora)
 	if err != nil {
 		t.Fatalf("construir la ruta: %v", err)
-	}
-	if err := ambiente.repo.Crear(context.Background(), ruta); err != nil {
-		t.Fatalf("guardar la ruta: %v", err)
 	}
 	return ruta
 }

@@ -49,10 +49,7 @@ func (s *Rutas) PublicarRuta(ctx context.Context, entrada domain.CrearRuta, gene
 	if err != nil {
 		return domain.Ruta{}, err
 	}
-	if err := s.almacen.Crear(ctx, ruta); err != nil {
-		return domain.Ruta{}, err
-	}
-	return ruta, nil
+	return s.almacen.Publicar(ctx, ruta)
 }
 
 // ObtenerRuta devuelve el detalle de una ruta.

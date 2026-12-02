@@ -213,7 +213,7 @@ paths:
               description: URI del recurso creado
               schema:
                 type: string
-                example: /rutas/ruta-1a2b3c4d5e6f7a8b
+                example: /rutas/ruta-0001
             X-Request-Id:
               $ref: '#/components/headers/X-Request-Id'
           content:
@@ -639,7 +639,8 @@ components:
         id:
           type: string
           pattern: '^ruta-[a-z0-9]+$'
-          example: ruta-1a2b3c4d5e6f7a8b
+          description: Las nuevas publicaciones reciben un número secuencial de al menos cuatro cifras con el prefijo `ruta-`. Los identificadores previos siguen siendo válidos.
+          example: ruta-0001
         conductorId:
           type: string
           minLength: 1
