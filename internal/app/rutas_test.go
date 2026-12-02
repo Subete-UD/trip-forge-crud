@@ -20,11 +20,14 @@ type almacenFalso struct {
 	ajustar    func(context.Context, string, int) (domain.Ruta, error)
 }
 
-func (a *almacenFalso) Crear(ctx context.Context, ruta domain.Ruta) error {
-	if a.crear == nil {
-		return nil
+func (a *almacenFalso) Publicar(ctx context.Context, ruta domain.Ruta) (domain.Ruta, error) {
+	ruta.ID = "ruta-0001"
+	if a.crear != nil {
+		if err := a.crear(ctx, ruta); err != nil {
+			return domain.Ruta{}, err
+		}
 	}
-	return a.crear(ctx, ruta)
+	return ruta, nil
 }
 
 func (a *almacenFalso) Obtener(ctx context.Context, id string) (domain.Ruta, error) {
@@ -137,7 +140,7 @@ func TestPublicarRutaGuardaLaRuta(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PublicarRuta() devolvió error: %v", err)
 	}
-	if ruta.ID == "" || ruta.ID[:5] != "ruta-" {
+	if ruta.ID != "ruta-0001" {
 		t.Fatalf("id = %q", ruta.ID)
 	}
 	if guardada.ID != ruta.ID {

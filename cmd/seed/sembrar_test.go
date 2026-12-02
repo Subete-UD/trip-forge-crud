@@ -12,9 +12,19 @@ import (
 
 type almacenSemillaFalso struct {
 	documentos    map[string]domain.Ruta
+	creados       []string
 	reemplazados  []string
 	errObtener    error
 	errReemplazar error
+}
+
+func (a *almacenSemillaFalso) Crear(_ context.Context, ruta domain.Ruta) error {
+	if _, existe := a.documentos[ruta.ID]; existe {
+		return errors.New("id duplicado")
+	}
+	a.documentos[ruta.ID] = ruta
+	a.creados = append(a.creados, ruta.ID)
+	return nil
 }
 
 func (a *almacenSemillaFalso) Obtener(_ context.Context, id string) (domain.Ruta, error) {
@@ -47,8 +57,8 @@ func TestSembrarCreaRutasNuevas(t *testing.T) {
 	if err := sembrar(context.Background(), almacen, semilla, false); err != nil {
 		t.Fatalf("sembrar() devolvió error: %v", err)
 	}
-	if len(almacen.reemplazados) != len(semilla) {
-		t.Fatalf("reemplazos = %d, se esperaban %d", len(almacen.reemplazados), len(semilla))
+	if len(almacen.creados) != len(semilla) || len(almacen.reemplazados) != 0 {
+		t.Fatalf("creaciones = %d, reemplazos = %d", len(almacen.creados), len(almacen.reemplazados))
 	}
 	if len(almacen.documentos) != len(semilla) {
 		t.Fatalf("documentos = %d", len(almacen.documentos))
@@ -120,8 +130,8 @@ func TestSembrarFuerzaConEstadoDistinto(t *testing.T) {
 	if err := sembrar(context.Background(), almacen, semilla, true); err != nil {
 		t.Fatalf("sembrar() con SEED_FORCE devolvió error: %v", err)
 	}
-	if len(almacen.reemplazados) != len(semilla) {
-		t.Fatalf("reemplazos = %d, se esperaban %d", len(almacen.reemplazados), len(semilla))
+	if len(almacen.reemplazados) != 1 || len(almacen.creados) != len(semilla)-1 {
+		t.Fatalf("reemplazos = %d, creaciones = %d", len(almacen.reemplazados), len(almacen.creados))
 	}
 	actual := almacen.documentos[existente.ID]
 	esperada := semilla[10]

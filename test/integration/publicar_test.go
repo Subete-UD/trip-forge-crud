@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -16,6 +17,9 @@ func TestPublicarUnaRutaValidaDevuelve201ConLocation(t *testing.T) {
 		t.Fatalf("POST /rutas = %d: %s", r.estado, r.cuerpo)
 	}
 	creada := r.ruta(t)
+	if creada.ID != "ruta-0001" {
+		t.Errorf("id = %q, se esperaba ruta-0001", creada.ID)
+	}
 	if creada.Estado != "abierta" || creada.CuposDisponibles != 3 || creada.CuposTotales != 3 || creada.ConductorID != "usr-12" {
 		t.Errorf("ruta creada = %+v", creada)
 	}
@@ -24,6 +28,36 @@ func TestPublicarUnaRutaValidaDevuelve201ConLocation(t *testing.T) {
 	}
 	if leida := a.obtener(t, creada.ID); leida != creada {
 		t.Errorf("GET devolvió %+v, se esperaba %+v", leida, creada)
+	}
+}
+
+func TestPublicacionesSimultaneasRecibenIDsSecuencialesDistintos(t *testing.T) {
+	a := nuevoAmbiente(t)
+	const cantidad = 8
+	ids := make(chan string, cantidad)
+	t.Run("publicar", func(t *testing.T) {
+		for i := range cantidad {
+			t.Run(fmt.Sprint(i), func(t *testing.T) {
+				t.Parallel()
+				r := a.peticion(t, http.MethodPost, "/rutas", cuerpoRuta("usr-12", 3), "usr-12")
+				if r.estado != http.StatusCreated {
+					t.Fatalf("POST /rutas = %d: %s", r.estado, r.cuerpo)
+				}
+				ids <- r.ruta(t).ID
+			})
+		}
+	})
+	close(ids)
+
+	recibidos := make(map[string]bool, cantidad)
+	for id := range ids {
+		recibidos[id] = true
+	}
+	for i := 1; i <= cantidad; i++ {
+		id := fmt.Sprintf("ruta-%04d", i)
+		if !recibidos[id] {
+			t.Errorf("falta %s en las publicaciones", id)
+		}
 	}
 }
 

@@ -3,7 +3,6 @@ package domain
 import (
 	"errors"
 	"math"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -138,7 +137,7 @@ func TestValidarCreacion(t *testing.T) {
 	}
 }
 
-func TestNuevaAsignaIdentificadorYDisponibilidad(t *testing.T) {
+func TestNuevaAsignaDisponibilidad(t *testing.T) {
 	ahora := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
 	entrada := entradaValida(ahora)
 	entrada.CuposTotales = 6
@@ -148,22 +147,11 @@ func TestNuevaAsignaIdentificadorYDisponibilidad(t *testing.T) {
 		t.Fatalf("Nueva() devolvió error: %v", err)
 	}
 
-	if !regexp.MustCompile(`^ruta-[0-9a-f]{16}$`).MatchString(ruta.ID) {
-		t.Fatalf("identificador fuera del contrato: %q", ruta.ID)
-	}
 	if ruta.CuposDisponibles != 6 || ruta.CuposTotales != 6 {
 		t.Fatalf("cupos = %d/%d, se esperaba 6/6", ruta.CuposDisponibles, ruta.CuposTotales)
 	}
 	if ruta.Estado != Abierta {
 		t.Fatalf("estado = %q, se esperaba %q", ruta.Estado, Abierta)
-	}
-
-	otra, err := Nueva(entrada, ahora)
-	if err != nil {
-		t.Fatalf("Nueva() devolvió error: %v", err)
-	}
-	if otra.ID == ruta.ID {
-		t.Fatal("dos rutas no pueden compartir identificador")
 	}
 }
 

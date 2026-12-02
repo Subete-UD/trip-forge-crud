@@ -20,9 +20,11 @@ import (
 // ninguna, salvo forzar=true, para no resetear inventario ajeno.
 func sembrar(ctx context.Context, almacen app.AlmacenSemilla, semilla []domain.Ruta, forzar bool) error {
 	var distintas []domain.Ruta
+	nuevas := make(map[string]bool, len(semilla))
 	for _, ruta := range semilla {
 		actual, err := almacen.Obtener(ctx, ruta.ID)
 		if errors.Is(err, domain.ErrNoEncontrada) {
+			nuevas[ruta.ID] = true
 			continue
 		}
 		if err != nil {
@@ -46,7 +48,11 @@ func sembrar(ctx context.Context, almacen app.AlmacenSemilla, semilla []domain.R
 			actual.ID)
 	}
 	for _, ruta := range semilla {
-		if err := almacen.Reemplazar(ctx, ruta); err != nil {
+		guardar := almacen.Reemplazar
+		if nuevas[ruta.ID] {
+			guardar = almacen.Crear
+		}
+		if err := guardar(ctx, ruta); err != nil {
 			return fmt.Errorf("guardar la ruta %s: %w", ruta.ID, err)
 		}
 	}

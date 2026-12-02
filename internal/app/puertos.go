@@ -9,7 +9,7 @@ import (
 // AlmacenRutas es la persistencia que necesitan los casos de uso del CRUD.
 type AlmacenRutas interface {
 	Listar(ctx context.Context, filtro domain.FiltroListado) (domain.Listado, error)
-	Crear(ctx context.Context, ruta domain.Ruta) error
+	Publicar(ctx context.Context, ruta domain.Ruta) (domain.Ruta, error)
 	Obtener(ctx context.Context, id string) (domain.Ruta, error)
 	Actualizar(ctx context.Context, id string, cambios domain.ActualizarRuta, identidad string) (domain.Ruta, error)
 	Cerrar(ctx context.Context, id, identidad string) error
@@ -25,6 +25,7 @@ type GeneradorTrazado interface {
 // AlmacenSemilla es la persistencia que necesita la carga de demostración.
 type AlmacenSemilla interface {
 	Obtener(ctx context.Context, id string) (domain.Ruta, error)
+	Crear(ctx context.Context, ruta domain.Ruta) error
 	Reemplazar(ctx context.Context, ruta domain.Ruta) error
 }
 

@@ -31,15 +31,18 @@ const (
 
 // Repositorio implementa el almacenamiento que necesita el CRUD de rutas.
 type Repositorio struct {
-	cliente   *mongodriver.Client
-	coleccion *mongodriver.Collection
+	cliente    *mongodriver.Client
+	coleccion  *mongodriver.Collection
+	contadores *mongodriver.Collection
 }
 
 // Nuevo envuelve la colección de rutas de la base indicada.
 func Nuevo(cliente *mongodriver.Client, base string) *Repositorio {
+	db := cliente.Database(base)
 	return &Repositorio{
-		cliente:   cliente,
-		coleccion: cliente.Database(base).Collection(ColeccionRutas),
+		cliente:    cliente,
+		coleccion:  db.Collection(ColeccionRutas),
+		contadores: db.Collection("contadores"),
 	}
 }
 
