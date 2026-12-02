@@ -12,6 +12,8 @@ Las dependencias apuntan hacia adentro: `adapters` usa `app`, `app` usa `domain`
 
 `internal/arquitectura_test.go` falla si `domain` importa HTTP, chi, Mongo o los adaptadores, o si `app` importa los adaptadores.
 
+Infraestructura, despliegue y variables: [docs/infraestructura.md](docs/infraestructura.md).
+
 ## Endpoints
 
 | Método y ruta | Qué hace | Historia |
