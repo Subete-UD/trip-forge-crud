@@ -31,18 +31,15 @@ func ejecutar() error {
 		log.Printf("rutas-crud: advertencia: %s", aviso)
 	}
 
-	var generador *mid.Generador
-	var err error
+	var generador app.GeneradorTrazado
 	if cfg.GatewayURL != "" {
-		generador, err = mid.NuevoConGateway(cfg.GatewayURL, cfg.MIDClientID, cfg.MIDSecret, cfg.MIDTimeout)
-	} else {
-		if cfg.MIDClientID != "" || cfg.MIDSecret != "" {
-			return errors.New("MID_CLIENT_ID y MID_CLIENT_SECRET requieren GATEWAY_URL")
+		cliente, err := mid.NuevoConGateway(cfg.GatewayURL, cfg.MIDClientID, cfg.MIDSecret, cfg.MIDTimeout)
+		if err != nil {
+			return err
 		}
-		generador, err = mid.Nuevo(cfg.MIDURL, cfg.GatewaySecret, cfg.MIDTimeout)
-	}
-	if err != nil {
-		return err
+		generador = cliente
+	} else if cfg.MIDClientID != "" || cfg.MIDSecret != "" {
+		return errors.New("MID_CLIENT_ID y MID_CLIENT_SECRET requieren GATEWAY_URL")
 	}
 
 	repositorio, err := mongo.Abrir(ctx, cfg.MongoDBURI, cfg.MongoDBDB)

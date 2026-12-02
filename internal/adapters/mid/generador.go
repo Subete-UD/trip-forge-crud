@@ -18,7 +18,6 @@ import (
 )
 
 const (
-	cabeceraSecreto   = "X-Gateway-Secret"
 	cabeceraRequestID = "X-Request-Id"
 
 	// maxRespuesta acota cuánto se lee del MID para no consumir memoria con una
@@ -29,14 +28,13 @@ const (
 // Generador llama al MID para obtener el trazado de una ruta.
 type Generador struct {
 	url     string
-	secreto string
 	cliente *http.Client
 	tokens  *tokensGateway
 }
 
-// Nuevo valida la URL y el plazo, y deja el cliente HTTP sin redirecciones para
-// que el secreto del gateway no viaje a un destino distinto del configurado.
-func Nuevo(baseURL, secreto string, plazo time.Duration) (*Generador, error) {
+// NuevoConGateway configura la generación con credenciales de servicio.
+// El cliente HTTP rechaza redirecciones para conservar el destino configurado.
+func NuevoConGateway(baseURL, clientID, clientSecret string, plazo time.Duration) (*Generador, error) {
 	base, err := url.Parse(strings.TrimRight(strings.TrimSpace(baseURL), "/"))
 	if err != nil ||
 		base == nil ||
@@ -49,9 +47,13 @@ func Nuevo(baseURL, secreto string, plazo time.Duration) (*Generador, error) {
 		plazo <= 0 {
 		return nil, errors.New("mid vial: URL o plazo inválido")
 	}
+	if strings.TrimSpace(clientID) == "" || strings.TrimSpace(clientSecret) == "" {
+		return nil, errors.New("mid vial: MID_CLIENT_ID y MID_CLIENT_SECRET son obligatorios con GATEWAY_URL")
+	}
+	gateway := strings.TrimRight(base.String(), "/")
 	return &Generador{
-		url:     strings.TrimRight(base.String(), "/") + "/interno/trazados",
-		secreto: strings.TrimSpace(secreto),
+		url:    gateway + "/rutas-mid/interno/trazados",
+		tokens: &tokensGateway{url: gateway + "/token", id: clientID, secreto: clientSecret},
 		cliente: &http.Client{
 			Timeout: plazo,
 			CheckRedirect: func(*http.Request, []*http.Request) error {
@@ -59,21 +61,6 @@ func Nuevo(baseURL, secreto string, plazo time.Duration) (*Generador, error) {
 			},
 		},
 	}, nil
-}
-
-// NuevoConGateway configura la generación de trazados con credenciales de servicio.
-func NuevoConGateway(baseURL, clientID, clientSecret string, plazo time.Duration) (*Generador, error) {
-	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
-	g, err := Nuevo(baseURL, "", plazo)
-	if err != nil {
-		return nil, err
-	}
-	if strings.TrimSpace(clientID) == "" || strings.TrimSpace(clientSecret) == "" {
-		return nil, errors.New("mid vial: MID_CLIENT_ID y MID_CLIENT_SECRET son obligatorios con GATEWAY_URL")
-	}
-	g.url = baseURL + "/rutas-mid/interno/trazados"
-	g.tokens = &tokensGateway{url: baseURL + "/token", id: clientID, secreto: clientSecret}
-	return g, nil
 }
 
 var _ app.GeneradorTrazado = (*Generador)(nil)
@@ -116,9 +103,6 @@ func (g *Generador) Generar(ctx context.Context, origen, destino domain.Punto) (
 }
 
 func (g *Generador) pedirTrazado(ctx context.Context, cuerpo []byte) (*http.Response, error) {
-	if g.tokens == nil {
-		return g.enviarTrazado(ctx, cuerpo, "")
-	}
 	token, err := g.tokens.obtener(ctx, g.cliente, "")
 	if err != nil {
 		return nil, err
@@ -143,12 +127,7 @@ func (g *Generador) enviarTrazado(ctx context.Context, cuerpo []byte, token stri
 	}
 	peticion.Header.Set("Content-Type", "application/json")
 	peticion.Header.Set("Accept", "application/json")
-	if g.secreto != "" {
-		peticion.Header.Set(cabeceraSecreto, g.secreto)
-	}
-	if token != "" {
-		peticion.Header.Set("Authorization", "Bearer "+token)
-	}
+	peticion.Header.Set("Authorization", "Bearer "+token)
 	if id := app.RequestIDDe(ctx); id != "" {
 		peticion.Header.Set(cabeceraRequestID, id)
 	}

@@ -151,7 +151,6 @@ jobs:
         env:
           GHCR_TOKEN: ${{ github.token }}
           HTTP_ADDR: ${{ vars.HTTP_ADDR }}
-          MID_URL: ${{ vars.MID_URL }}
           MONGODB_DB: ${{ vars.MONGODB_DB }}
           CORS_ORIGINS: ${{ vars.CORS_ORIGINS }}
           GATEWAY_URL: ${{ vars.GATEWAY_URL }}

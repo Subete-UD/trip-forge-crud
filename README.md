@@ -65,7 +65,6 @@ Para levantarlo junto con el MID y Mongo, usa [trip-forge-infra](https://github.
 | --- | --- |
 | `HTTP_ADDR` | Dirección de escucha (`:8081`) |
 | `MONGODB_URI`, `MONGODB_DB` | Conexión a Mongo |
-| `MID_URL` | Origen directo del MID para desarrollo aislado |
 | `MID_TIMEOUT_MS` | Plazo de la generación de trazado, incluida la autenticación |
 | `GATEWAY_URL`, `MID_CLIENT_ID`, `MID_CLIENT_SECRET` | URL de KrakenD y credenciales para generar trazados en el clúster. El emisor debe conceder `rutas:trazados` |
 | `GATEWAY_SECRET` | Valor esperado en `X-Gateway-Secret` |
@@ -86,7 +85,7 @@ Amazon ECS Express Mode ejecuta el contenedor en Fargate y proporciona una URL H
 
 En GitHub, abre **Settings → Environments → production-runtime**. Guarda los valores normales en **Variables** y las credenciales en **Secrets**. Cada despliegue aplica los valores gestionados y actualiza los parámetros cifrados de AWS cuando cambian. La revisión de ECS guarda las referencias de SSM. Las claves opcionales se activan con la configuración correspondiente.
 
-- Variables gestionadas: `HTTP_ADDR`, `MID_URL`, `MONGODB_DB`, `CORS_ORIGINS`, `GATEWAY_URL`, `MID_CLIENT_ID`.
+- Variables gestionadas: `HTTP_ADDR`, `MONGODB_DB`, `CORS_ORIGINS`, `GATEWAY_URL`, `MID_CLIENT_ID`.
 - Secretos gestionados: `GATEWAY_SECRET`, `MONGODB_URI`, `MID_CLIENT_SECRET`.
 
-El secreto compartido `GATEWAY_SECRET` se sincroniza desde este repositorio. El MID usa el mismo parámetro de AWS. Coordina el despliegue de ambos servicios al rotarlo. Para activar el trazado por KrakenD, define `GATEWAY_URL`, `MID_CLIENT_ID` y `MID_CLIENT_SECRET` con un cliente de alcance `rutas:trazados`.
+El secreto compartido `GATEWAY_SECRET` se sincroniza desde este repositorio. El MID usa el mismo parámetro de AWS. Coordina el despliegue de ambos servicios al rotarlo. Para generar trazados en producción, define `GATEWAY_URL`, `MID_CLIENT_ID` y `MID_CLIENT_SECRET` con un cliente de alcance `rutas:trazados`.

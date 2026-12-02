@@ -26,7 +26,7 @@ const trazadoValido = `{"type":"LineString","coordinates":[[-74.0645,4.6486],[-7
 func TestGenerarPorGatewayRenuevaTokenYReutilizaElNuevo(t *testing.T) {
 	var emitidos, trazados atomic.Int32
 	gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.Header.Get(cabeceraSecreto) != "" {
+		if r.Method != http.MethodPost || r.Header.Get("X-Gateway-Secret") != "" {
 			t.Errorf("petición incorrecta al gateway: %s %s", r.Method, r.URL.Path)
 			w.WriteHeader(http.StatusBadRequest)
 			return
@@ -90,20 +90,40 @@ func TestGenerarPorGatewayRenuevaTokenYReutilizaElNuevo(t *testing.T) {
 	}
 }
 
+func servidorGateway(t *testing.T, trazados http.Handler) *httptest.Server {
+	t.Helper()
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/token":
+			fmt.Fprint(w, `{"access_token":"token-de-prueba","expires_in":300}`)
+		case "/rutas-mid/interno/trazados":
+			if r.Header.Get("Authorization") != "Bearer token-de-prueba" || r.Header.Get("X-Gateway-Secret") != "" {
+				t.Error("la llamada al gateway debe usar el JWT de servicio")
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			trazados.ServeHTTP(w, r)
+		default:
+			t.Errorf("ruta inesperada del gateway: %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+}
+
 func TestGenerarExitoso(t *testing.T) {
 	var recibido struct {
 		Origen  domain.Punto `json:"origen"`
 		Destino domain.Punto `json:"destino"`
 	}
-	servidor := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != "/interno/trazados" {
+	servidor := servidorGateway(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/rutas-mid/interno/trazados" {
 			t.Fatalf("petición inesperada: %s %s", r.Method, r.URL.Path)
 		}
 		if r.Header.Get("Content-Type") != "application/json" {
 			t.Fatalf("Content-Type = %q", r.Header.Get("Content-Type"))
 		}
-		if r.Header.Get("X-Gateway-Secret") != "secreto" {
-			t.Fatalf("secreto = %q", r.Header.Get(cabeceraSecreto))
+		if r.Header.Get("Authorization") != "Bearer token-de-prueba" {
+			t.Fatalf("falta el token del gateway")
 		}
 		if r.Header.Get(cabeceraRequestID) != "solicitud-123" {
 			t.Fatalf("request id = %q", r.Header.Get(cabeceraRequestID))
@@ -115,9 +135,9 @@ func TestGenerarExitoso(t *testing.T) {
 	}))
 	defer servidor.Close()
 
-	generador, err := Nuevo(servidor.URL, "secreto", time.Second)
+	generador, err := NuevoConGateway(servidor.URL, "rutas-crud", "credencial-de-prueba", time.Second)
 	if err != nil {
-		t.Fatalf("Nuevo() devolvió error: %v", err)
+		t.Fatalf("NuevoConGateway() devolvió error: %v", err)
 	}
 	ctx := app.ConRequestID(context.Background(), "solicitud-123")
 
@@ -134,17 +154,17 @@ func TestGenerarExitoso(t *testing.T) {
 }
 
 func TestGenerarSinSecretoNoEnviaCabecera(t *testing.T) {
-	servidor := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get(cabeceraSecreto) != "" {
-			t.Fatalf("no debe enviar secreto: %q", r.Header.Get(cabeceraSecreto))
+	servidor := servidorGateway(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Gateway-Secret") != "" {
+			t.Fatalf("no debe enviar secreto: %q", r.Header.Get("X-Gateway-Secret"))
 		}
 		fmt.Fprint(w, trazadoValido)
 	}))
 	defer servidor.Close()
 
-	generador, err := Nuevo(servidor.URL, "", time.Second)
+	generador, err := NuevoConGateway(servidor.URL, "rutas-crud", "credencial-de-prueba", time.Second)
 	if err != nil {
-		t.Fatalf("Nuevo() devolvió error: %v", err)
+		t.Fatalf("NuevoConGateway() devolvió error: %v", err)
 	}
 	if _, err := generador.Generar(context.Background(), puntoOrigen, puntoDestino); err != nil {
 		t.Fatalf("Generar() devolvió error: %v", err)
@@ -152,12 +172,12 @@ func TestGenerarSinSecretoNoEnviaCabecera(t *testing.T) {
 }
 
 func TestGenerarSinRutaVial(t *testing.T) {
-	servidor := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	servidor := servidorGateway(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusUnprocessableEntity)
 	}))
 	defer servidor.Close()
 
-	generador, _ := Nuevo(servidor.URL, "", time.Second)
+	generador, _ := NuevoConGateway(servidor.URL, "rutas-crud", "credencial-de-prueba", time.Second)
 	_, err := generador.Generar(context.Background(), puntoOrigen, puntoDestino)
 	if !errors.Is(err, app.ErrSinRutaVial) {
 		t.Fatalf("se esperaba ErrSinRutaVial, se obtuvo %v", err)
@@ -165,12 +185,12 @@ func TestGenerarSinRutaVial(t *testing.T) {
 }
 
 func TestGenerarDependenciaNoDisponible(t *testing.T) {
-	servidor := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	servidor := servidorGateway(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
 	defer servidor.Close()
 
-	generador, _ := Nuevo(servidor.URL, "", time.Second)
+	generador, _ := NuevoConGateway(servidor.URL, "rutas-crud", "credencial-de-prueba", time.Second)
 	_, err := generador.Generar(context.Background(), puntoOrigen, puntoDestino)
 	if !errors.Is(err, app.ErrDependenciaNoDisponible) {
 		t.Fatalf("se esperaba ErrDependenciaNoDisponible, se obtuvo %v", err)
@@ -178,13 +198,13 @@ func TestGenerarDependenciaNoDisponible(t *testing.T) {
 }
 
 func TestGenerarTimeout(t *testing.T) {
-	servidor := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	servidor := servidorGateway(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		time.Sleep(200 * time.Millisecond)
 		fmt.Fprint(w, trazadoValido)
 	}))
 	defer servidor.Close()
 
-	generador, _ := Nuevo(servidor.URL, "", 20*time.Millisecond)
+	generador, _ := NuevoConGateway(servidor.URL, "rutas-crud", "credencial-de-prueba", 20*time.Millisecond)
 	_, err := generador.Generar(context.Background(), puntoOrigen, puntoDestino)
 	if !errors.Is(err, app.ErrDependenciaNoDisponible) {
 		t.Fatalf("se esperaba ErrDependenciaNoDisponible, se obtuvo %v", err)
@@ -200,12 +220,12 @@ func TestGenerarTrazadoInvalido(t *testing.T) {
 	}
 	for _, cuerpo := range casos {
 		t.Run(cuerpo, func(t *testing.T) {
-			servidor := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			servidor := servidorGateway(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				fmt.Fprint(w, cuerpo)
 			}))
 			defer servidor.Close()
 
-			generador, _ := Nuevo(servidor.URL, "", time.Second)
+			generador, _ := NuevoConGateway(servidor.URL, "rutas-crud", "credencial-de-prueba", time.Second)
 			_, err := generador.Generar(context.Background(), puntoOrigen, puntoDestino)
 			if !errors.Is(err, app.ErrDependenciaNoDisponible) {
 				t.Fatalf("se esperaba ErrDependenciaNoDisponible, se obtuvo %v", err)
@@ -222,12 +242,12 @@ func TestGenerarRechazaRedirecciones(t *testing.T) {
 	}))
 	defer destino.Close()
 
-	origen := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	origen := servidorGateway(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, destino.URL, http.StatusTemporaryRedirect)
 	}))
 	defer origen.Close()
 
-	generador, _ := Nuevo(origen.URL, "", time.Second)
+	generador, _ := NuevoConGateway(origen.URL, "rutas-crud", "credencial-de-prueba", time.Second)
 	_, err := generador.Generar(context.Background(), puntoOrigen, puntoDestino)
 	if !errors.Is(err, app.ErrDependenciaNoDisponible) {
 		t.Fatalf("se esperaba ErrDependenciaNoDisponible, se obtuvo %v", err)
@@ -238,12 +258,12 @@ func TestGenerarRechazaRedirecciones(t *testing.T) {
 }
 
 func TestGenerarRespuestaDemasiadoGrande(t *testing.T) {
-	servidor := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	servidor := servidorGateway(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		fmt.Fprint(w, strings.Repeat("a", maxRespuesta+1))
 	}))
 	defer servidor.Close()
 
-	generador, _ := Nuevo(servidor.URL, "", time.Second)
+	generador, _ := NuevoConGateway(servidor.URL, "rutas-crud", "credencial-de-prueba", time.Second)
 	_, err := generador.Generar(context.Background(), puntoOrigen, puntoDestino)
 	if !errors.Is(err, app.ErrDependenciaNoDisponible) {
 		t.Fatalf("se esperaba ErrDependenciaNoDisponible, se obtuvo %v", err)
@@ -266,17 +286,17 @@ func TestNuevoValidaURLYPlazo(t *testing.T) {
 	}
 	for _, caso := range casos {
 		t.Run(caso.nombre, func(t *testing.T) {
-			if _, err := Nuevo(caso.url, "", caso.plazo); err == nil {
+			if _, err := NuevoConGateway(caso.url, "rutas-crud", "credencial-de-prueba", caso.plazo); err == nil {
 				t.Fatalf("se esperaba error para %q", caso.url)
 			}
 		})
 	}
 
-	generador, err := Nuevo("http://mid:8082/", "", time.Second)
+	generador, err := NuevoConGateway("http://mid:8082/", "rutas-crud", "credencial-de-prueba", time.Second)
 	if err != nil {
-		t.Fatalf("Nuevo() devolvió error: %v", err)
+		t.Fatalf("NuevoConGateway() devolvió error: %v", err)
 	}
-	if generador.url != "http://mid:8082/interno/trazados" {
+	if generador.url != "http://mid:8082/rutas-mid/interno/trazados" {
 		t.Fatalf("url = %q", generador.url)
 	}
 }
